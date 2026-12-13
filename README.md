@@ -63,6 +63,7 @@ Inutile de créer la table : le site la crée et la remplit avec les 24 affaires
 | `ADMIN_PASSWORD` | mot de passe du back-office |
 | `SESSION_SECRET` | longue chaîne aléatoire (`openssl rand -base64 32`) |
 | `CONTACT_EMAIL` | adresse des boutons « Signaler une erreur » |
+| `MCP_TOKEN` | facultatif : jeton de l'agent IA (voir plus bas), `openssl rand -base64 32` |
 
 4. *Deploy*. Chaque push sur `main` redéploie automatiquement.
 
@@ -75,6 +76,41 @@ Largement suffisant pour ce site (24 affaires, chaque page lit au plus quelques 
 
 Pensez à exporter la base de temps en temps : `turso db shell affaires-lfi .dump > sauvegarde.sql`.
 
+## Gérer les affaires avec un agent IA (MCP)
+
+Le site expose un serveur **MCP** (Model Context Protocol) sur `https://<votre-site>/api/mcp`. Un agent IA (Claude, ou tout client MCP) peut alors gérer le contenu sans passer par le back-office.
+
+Outils proposés : `lister_affaires`, `lire_affaire`, `creer_affaire`, `modifier_affaire`, `ajouter_source`, `retirer_source`, `publier_affaire`, `supprimer_affaire`.
+
+Mêmes règles que le back-office :
+
+- toute affaire créée par l'agent part **en brouillon** ;
+- la publication est **refusée sans au moins une source** ; retirer la dernière source d'une affaire publiée la repasse en brouillon ;
+- seule une affaire non publiée peut être supprimée.
+
+### Activer l'accès
+
+1. Générer un jeton : `openssl rand -base64 32`.
+2. Dans Vercel, *Settings → Environment Variables*, ajouter `MCP_TOKEN` avec cette valeur, puis redéployer.
+
+Sans `MCP_TOKEN` (ou s'il fait moins de 32 caractères), `/api/mcp` répond 503 : l'accès agent est désactivé. Pour couper l'accès, supprimez la variable ; pour changer de jeton, remplacez-la (et mettez à jour l'agent).
+
+Le jeton s'envoie dans l'en-tête `Authorization: Bearer <jeton>`, jamais dans l'URL.
+
+### Connecter Claude
+
+- **claude.ai / Claude Desktop** : *Paramètres → Connecteurs → Ajouter un connecteur personnalisé*. URL : `https://<votre-site>/api/mcp`. Comme méthode de connexion, choisir **API key**, coller le jeton et l'envoyer en `Authorization: Bearer` (selon la version de la fenêtre : *Send as*, ou bien *Request headers* avec le nom `Authorization` et la valeur `Bearer <jeton>`).
+- **Claude Code** :
+
+  ```sh
+  claude mcp add --transport http affaires-lfi https://<votre-site>/api/mcp \
+    --header "Authorization: Bearer <jeton>"
+  ```
+
+Exemple de demande : « Liste les affaires sans source, puis ajoute à l'affaire Quatennens la source suivante… et publie-la. »
+
+Vérifiez les faits dans les sources avant de publier : les personnes non définitivement condamnées sont présumées innocentes.
+
 ## Structure
 
 ```
@@ -82,7 +118,9 @@ src/
   lib/model.ts      statuts, catégories, dates, historique de procédure
   lib/db.ts         accès à la base (Turso / fichier local) et données initiales (seed.json)
   lib/auth.ts       session du back-office
+  lib/mcp.ts        outils de l'agent IA (serveur MCP)
   middleware.ts     protection de /admin
+  pages/api/mcp.ts              point d'accès MCP protégé par MCP_TOKEN
   pages/index.astro             accueil (diaporama)
   pages/affaires/[slug].astro   fiche affaire
   pages/admin/…                 back-office

@@ -1,22 +1,26 @@
-// Stockage SQLite (module node:sqlite intégré à Node 22, sans dépendance native).
-import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync } from 'node:fs';
-import path from 'node:path';
+// Stockage : Turso (libSQL hébergé). En local, sans TURSO_DATABASE_URL, un fichier SQLite data/affaires.db.
+import { createClient, type Client, type InValue } from '@libsql/client';
 import seed from './seed.json';
 import { type Affaire, type Source, plainTitle, slugify, today } from './model';
 
-const dir = process.env.DATA_DIR || path.resolve('data');
-mkdirSync(dir, { recursive: true });
+const g = globalThis as unknown as { __affaires?: Promise<Client> };
 
-const g = globalThis as unknown as { __affairesDb?: DatabaseSync };
-function conn(): DatabaseSync {
-  return (g.__affairesDb ??= open());
+function conn(): Promise<Client> {
+  return (g.__affaires ??= open().catch((e) => {
+    g.__affaires = undefined;
+    throw e;
+  }));
 }
 
-function open(): DatabaseSync {
-  const d = new DatabaseSync(path.join(dir, 'affaires.db'));
-  d.exec(`
-    PRAGMA journal_mode = WAL;
+async function open(): Promise<Client> {
+  const url = process.env.TURSO_DATABASE_URL;
+  if (!url && process.env.VERCEL) throw new Error('TURSO_DATABASE_URL manquant');
+  if (!url) {
+    const { mkdirSync } = await import('node:fs');
+    mkdirSync('data', { recursive: true });
+  }
+  const c = createClient({ url: url || 'file:data/affaires.db', authToken: process.env.TURSO_AUTH_TOKEN });
+  await c.execute(`
     CREATE TABLE IF NOT EXISTS affaires (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       slug TEXT NOT NULL UNIQUE,
@@ -35,53 +39,39 @@ function open(): DatabaseSync {
       sources TEXT NOT NULL DEFAULT '[]',
       publie INTEGER NOT NULL DEFAULT 0,
       maj_le TEXT NOT NULL
-    );
-  `);
-  const n = d.prepare('SELECT COUNT(*) AS n FROM affaires').get() as { n: number };
-  if (n.n === 0) {
-    const maj = '2026-12-11';
+    )`);
+  const n = await c.execute('SELECT COUNT(*) AS n FROM affaires');
+  if (Number(n.rows[0].n) === 0) {
     for (const s of seed as Partial<Affaire>[]) {
-      insertRow(d, { ...blank(), ...s, maj_le: maj } as Omit<Affaire, 'id' | 'slug'>);
+      await insertRow(c, { ...blank(), ...s, maj_le: '2026-12-11' } as Omit<Affaire, 'id' | 'slug'>);
     }
   }
-  return d;
+  return c;
 }
 
 export function blank(): Omit<Affaire, 'id' | 'slug'> {
   return {
-    personne: '',
-    titre: '',
-    fonction: '',
-    categorie: 'condamnation',
-    statut: 'def',
-    date: '',
-    date_affichee: '',
-    juridiction: '',
-    motif: '',
-    peine: '',
-    details: '',
-    photo: '',
-    sources: [],
-    publie: false,
-    maj_le: today(),
+    personne: '', titre: '', fonction: '', categorie: 'condamnation', statut: 'def', date: '',
+    date_affichee: '', juridiction: '', motif: '', peine: '', details: '', photo: '',
+    sources: [], publie: false, maj_le: today(),
   };
 }
 
-type Row = Omit<Affaire, 'sources' | 'publie'> & { sources: string; publie: number };
-
-function fromRow(r: Row): Affaire {
-  return { ...r, sources: JSON.parse(r.sources) as Source[], publie: r.publie === 1 };
+function fromRow(r: Record<string, unknown>): Affaire {
+  return {
+    ...(r as unknown as Affaire),
+    id: Number(r.id),
+    sources: JSON.parse(String(r.sources)) as Source[],
+    publie: Number(r.publie) === 1,
+  };
 }
 
-function uniqueSlug(d: DatabaseSync, a: Omit<Affaire, 'id' | 'slug'>, exceptId?: number): string {
+async function uniqueSlug(c: Client, a: Omit<Affaire, 'id' | 'slug'>, exceptId?: number): Promise<string> {
   const base = slugify(`${plainTitle(a)} ${a.date.slice(0, 4)}`) || 'affaire';
-  let slug = base;
-  let i = 2;
-  const q = d.prepare('SELECT id FROM affaires WHERE slug = ?');
-  for (;;) {
-    const hit = q.get(slug) as { id: number } | undefined;
-    if (!hit || hit.id === exceptId) return slug;
-    slug = `${base}-${i++}`;
+  for (let i = 1; ; i++) {
+    const slug = i === 1 ? base : `${base}-${i}`;
+    const hit = await c.execute({ sql: 'SELECT id FROM affaires WHERE slug = ?', args: [slug] });
+    if (hit.rows.length === 0 || Number(hit.rows[0].id) === exceptId) return slug;
   }
 }
 
@@ -90,54 +80,50 @@ const COLS = [
   'juridiction', 'motif', 'peine', 'details', 'photo', 'sources', 'publie', 'maj_le',
 ] as const;
 
-function values(a: Omit<Affaire, 'id' | 'slug'>) {
-  return COLS.map((c) =>
-    c === 'sources' ? JSON.stringify(a.sources) : c === 'publie' ? (a.publie ? 1 : 0) : (a[c] as string),
-  );
+function values(a: Omit<Affaire, 'id' | 'slug'>): InValue[] {
+  return COLS.map((k) => (k === 'sources' ? JSON.stringify(a.sources) : k === 'publie' ? (a.publie ? 1 : 0) : a[k]));
 }
 
-function insertRow(d: DatabaseSync, a: Omit<Affaire, 'id' | 'slug'>): number {
-  const slug = uniqueSlug(d, a);
-  const r = d
-    .prepare(`INSERT INTO affaires (slug, ${COLS.join(', ')}) VALUES (?, ${COLS.map(() => '?').join(', ')})`)
-    .run(slug, ...values(a));
+async function insertRow(c: Client, a: Omit<Affaire, 'id' | 'slug'>): Promise<number> {
+  const slug = await uniqueSlug(c, a);
+  const r = await c.execute({
+    sql: `INSERT INTO affaires (slug, ${COLS.join(', ')}) VALUES (?, ${COLS.map(() => '?').join(', ')})`,
+    args: [slug, ...values(a)],
+  });
   return Number(r.lastInsertRowid);
 }
 
 // Ordre : date décroissante, puis ordre de saisie.
-const ORDER = 'ORDER BY date DESC, id ASC';
-
-export function listAll(): Affaire[] {
-  return (conn().prepare(`SELECT * FROM affaires ${ORDER}`).all() as Row[]).map(fromRow);
+export async function listAll(): Promise<Affaire[]> {
+  const c = await conn();
+  return (await c.execute('SELECT * FROM affaires ORDER BY date DESC, id ASC')).rows.map(fromRow);
 }
 
-export function getById(id: number): Affaire | undefined {
-  const r = conn().prepare('SELECT * FROM affaires WHERE id = ?').get(id) as Row | undefined;
-  return r && fromRow(r);
+export async function getById(id: number): Promise<Affaire | undefined> {
+  const c = await conn();
+  const r = await c.execute({ sql: 'SELECT * FROM affaires WHERE id = ?', args: [id] });
+  return r.rows[0] ? fromRow(r.rows[0]) : undefined;
 }
 
-export function getBySlug(slug: string): Affaire | undefined {
-  const r = conn().prepare('SELECT * FROM affaires WHERE slug = ?').get(slug) as Row | undefined;
-  return r && fromRow(r);
+export async function create(a: Omit<Affaire, 'id' | 'slug'>): Promise<number> {
+  return insertRow(await conn(), { ...a, maj_le: today() });
 }
 
-export function create(a: Omit<Affaire, 'id' | 'slug'>): number {
-  return insertRow(conn(), { ...a, maj_le: today() });
+export async function update(id: number, a: Omit<Affaire, 'id' | 'slug'>): Promise<void> {
+  const c = await conn();
+  const slug = await uniqueSlug(c, a, id);
+  await c.execute({
+    sql: `UPDATE affaires SET slug = ?, ${COLS.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`,
+    args: [slug, ...values({ ...a, maj_le: today() }), id],
+  });
 }
 
-export function update(id: number, a: Omit<Affaire, 'id' | 'slug'>): void {
-  const slug = uniqueSlug(conn(), a, id);
-  conn().prepare(`UPDATE affaires SET slug = ?, ${COLS.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`).run(
-    slug,
-    ...values({ ...a, maj_le: today() }),
-    id,
-  );
+export async function setPublie(id: number, publie: boolean): Promise<void> {
+  const c = await conn();
+  await c.execute({ sql: 'UPDATE affaires SET publie = ?, maj_le = ? WHERE id = ?', args: [publie ? 1 : 0, today(), id] });
 }
 
-export function setPublie(id: number, publie: boolean): void {
-  conn().prepare('UPDATE affaires SET publie = ?, maj_le = ? WHERE id = ?').run(publie ? 1 : 0, today(), id);
-}
-
-export function remove(id: number): void {
-  conn().prepare('DELETE FROM affaires WHERE id = ?').run(id);
+export async function remove(id: number): Promise<void> {
+  const c = await conn();
+  await c.execute({ sql: 'DELETE FROM affaires WHERE id = ?', args: [id] });
 }

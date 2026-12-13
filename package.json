@@ -4,17 +4,17 @@
   "type": "module",
   "version": "0.1.0",
   "engines": {
-    "node": ">=22.13"
+    "node": ">=22"
   },
   "scripts": {
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
-    "start": "node ./dist/server/entry.mjs",
     "check": "astro check"
   },
   "dependencies": {
-    "@astrojs/node": "^11.2.0",
+    "@astrojs/vercel": "^12.0.1",
+    "@libsql/client": "^0.18.0",
     "astro": "^7.5.1"
   },
   "devDependencies": {

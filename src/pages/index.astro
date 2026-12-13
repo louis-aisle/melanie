@@ -8,7 +8,7 @@ import { site } from '../lib/public';
 import { CONTACT_HREF, PORTRAITS } from '../lib/config';
 import { STATUTS, STATUT_KEYS, dateCourte, dateLongue, plainTitle, type Affaire } from '../lib/model';
 
-const { list, condamnations, procedures, counts, maj } = site();
+const { list, condamnations, procedures, counts, maj } = await site();
 
 // Positions des portraits (design 520 × 430).
 const SLOTS = [

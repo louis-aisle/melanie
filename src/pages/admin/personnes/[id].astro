@@ -1,0 +1,108 @@
+---
+import Admin from '../../../layouts/Admin.astro';
+import PhotoField from '../../../components/PhotoField.astro';
+import { NomPris, affairesDe, createPersonne, getPersonne, removePersonne, updatePersonne } from '../../../lib/db';
+import { STATUTS, dateNum, plainTitle, slugify } from '../../../lib/model';
+import { PhotoRefusee, photoDuFormulaire, supprimerPhoto } from '../../../lib/photos';
+
+const isNew = Astro.params.id === 'nouvelle';
+const id = isNew ? 0 : Number(Astro.params.id);
+const existing = isNew ? undefined : await getPersonne(id);
+if (!isNew && !existing) return Astro.redirect('/admin/personnes');
+
+let p = { nom: existing?.nom ?? '', photo: existing?.photo ?? '' };
+const errors: string[] = [];
+const affaires = isNew ? [] : await affairesDe(id);
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const action = String(fd.get('action') ?? 'save');
+  if (action === 'delete' && existing) {
+    if (await removePersonne(id)) {
+      await supprimerPhoto(existing.photo);
+      return Astro.redirect('/admin/personnes?ok=supprimee');
+    }
+    errors.push("Suppression impossible : cette personne est visée par des affaires. Rattachez-les d'abord à une autre personne.");
+  } else {
+    p.nom = String(fd.get('nom') ?? '').trim();
+    if (!p.nom) errors.push('Le nom est obligatoire.');
+    try {
+      p.photo = await photoDuFormulaire(fd, 'photo', slugify(p.nom));
+    } catch (e) {
+      if (!(e instanceof PhotoRefusee)) throw e;
+      errors.push(e.message);
+    }
+    if (errors.length === 0) {
+      try {
+        if (existing) {
+          await updatePersonne(id, p);
+          if (existing.photo !== p.photo) await supprimerPhoto(existing.photo);
+        } else {
+          await createPersonne(p.nom, p.photo);
+        }
+        return Astro.redirect('/admin/personnes?ok=1');
+      } catch (e) {
+        if (!(e instanceof NomPris)) throw e;
+        errors.push(e.message);
+      }
+    }
+  }
+}
+---
+<Admin title={isNew ? 'Nouvelle personne' : `Modifier : ${existing!.nom}`}>
+<main class="wrap" style="padding-top:32px;gap:24px;max-width:960px">
+  <div style="display:flex;flex-direction:column;gap:10px">
+    <a href="/admin/personnes" style="align-self:flex-start;display:inline-flex;align-items:center;gap:6px;min-height:32px;font-size:14px;color:#a3a9b7;text-decoration:none">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5" /></svg>Personnes</a>
+    <h1 style="font-size:28px">{isNew ? 'Nouvelle personne' : 'Modifier la personne'}</h1>
+  </div>
+
+  {errors.length > 0 && (
+    <div class="alert" role="alert" style="background:#241212;border-color:#4a2222">
+      <p style="color:#ffc9c9">{errors.map((e) => <>{e}<br /></>)}</p>
+    </div>
+  )}
+
+  <form method="post" enctype="multipart/form-data" style="display:flex;flex-direction:column;gap:20px">
+    <section class="card">
+      <h2>Identité</h2>
+      <label class="f">Nom<small>Prénom et nom, tels qu'affichés sur le site · renommer met à jour toutes ses affaires</small><input class="in" name="nom" value={p.nom} required /></label>
+    </section>
+    <section class="card">
+      <h2>Photo</h2>
+      <PhotoField name="photo" value={p.photo} aide="Reprise par toutes les affaires de cette personne, sauf celles qui ont leur propre photo." />
+    </section>
+    <div style="display:flex;flex-wrap:wrap;gap:10px">
+      <button class="primary" type="submit" name="action" value="save">Enregistrer</button>
+      <a class="ghost" href="/admin/personnes">Annuler</a>
+      {!isNew && (
+        <button class="ghost danger" type="submit" name="action" value="delete" formnovalidate id="del" disabled={affaires.length > 0}
+          title={affaires.length > 0 ? 'Impossible : des affaires visent cette personne' : undefined} style="margin-left:auto">Supprimer…</button>
+      )}
+    </div>
+  </form>
+
+  {!isNew && (
+    <section class="card">
+      <h2>Affaires ({affaires.length})</h2>
+      {affaires.length === 0 ? <p class="muted">Aucune affaire ne vise cette personne.</p> : (
+        <div style="display:flex;flex-direction:column;gap:10px">
+          {affaires.map((a) => (
+            <a href={`/admin/affaires/${a.id}`} style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;text-decoration:none;color:#c9cdd7">
+              <span class="d" style="font-variant-numeric:tabular-nums;color:#a3a9b7;min-width:88px">{dateNum(a.date)}</span>
+              <span class={`pill p-${a.statut}`}>{STATUTS[a.statut].label}</span>
+              <span>{a.motif || plainTitle(a)}</span>
+              {a.photo && <span class="badge">Photo propre</span>}
+            </a>
+          ))}
+        </div>
+      )}
+    </section>
+  )}
+</main>
+<script>
+  document.getElementById('del')?.addEventListener('click', (e) => {
+    if (!confirm('Supprimer définitivement cette personne ?')) e.preventDefault();
+  });
+</script>
+</Admin>

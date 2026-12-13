@@ -6,13 +6,13 @@ import Photo from '../../components/Photo.astro';
 import Title from '../../components/Title.astro';
 import { visibles } from '../../lib/public';
 import { CONTACT_HREF } from '../../lib/config';
-import { categorieLabel, dateCourte, dateLongue, etapes, mention, plainTitle } from '../../lib/model';
+import { categorieLabel, dateCourte, dateLongue, etapes, mention, photoDe, plainTitle } from '../../lib/model';
 
 const list = await visibles();
 const a = list.find((x) => x.slug === Astro.params.slug);
 if (!a) return new Response('Affaire introuvable', { status: 404 });
 
-const autres = a.personne ? list.filter((x) => x.id !== a.id && x.personne === a.personne) : [];
+const autres = a.personne ? list.filter((x) => x.id !== a.id && x.personne_id === a.personne_id) : [];
 const steps = etapes(a);
 const sources = a.sources.filter((s) => s.url.trim());
 const hostOf = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
@@ -87,7 +87,7 @@ const note = mention(a.statut);
     <aside>
       <div class="portrait" aria-hidden="true">
         <span class="dc"></span><span class="dot"></span>
-        <div class="ar"><Photo src={a.photo} /></div>
+        <div class="ar"><Photo src={photoDe(a)} alt={a.personne} /></div>
       </div>
       <dl class="kvs">
         <div class="kv"><dt>{a.statut === 'mex' ? 'Date de la mise en examen' : a.statut === 'pav' ? 'Date du procès' : 'Date de la décision'}</dt><dd>{dateLongue(a.date)}</dd></div>

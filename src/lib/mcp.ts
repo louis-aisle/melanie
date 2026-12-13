@@ -3,11 +3,15 @@
 // et toute création par l'agent part en brouillon.
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { create, getById, listAll, remove, update } from './db';
 import {
-  type Affaire, type Source, CATEGORIES, CATEGORIE_KEYS, STATUTS, STATUT_KEYS,
-  hasSource, parseDate, plainTitle, sectionOf,
+  NomPris, affairesDe, blank, create, createPersonne, ensurePersonne, getById, getPersonne, listAll, listPersonnes,
+  remove, removePersonne, update, updatePersonne,
+} from './db';
+import {
+  type Affaire, type Personne, type Source, CATEGORIES, CATEGORIE_KEYS, STATUTS, STATUT_KEYS,
+  hasSource, parseDate, photoDe, plainTitle, sectionOf,
 } from './model';
+import { supprimerPhoto } from './photos';
 
 type Fiche = Omit<Affaire, 'id' | 'slug'>;
 
@@ -24,7 +28,10 @@ const source = z.object({
 });
 
 const champs = {
-  personne: z.string().optional().describe('Nom de la personne ; vide pour un groupe non nommé'),
+  personne: z.string().optional().describe(
+    "Nom de la personne visée : rattache l'affaire à la fiche personne de ce nom (casse et accents ignorés), créée si elle n'existe pas. " +
+      'Chaîne vide : aucune personne (groupe non nommé). Pour viser une fiche précise, préférez personne_id (voir lister_personnes).',
+  ),
   titre: z.string().optional().describe("Intitulé affiché à la place du nom (facultatif). La partie entre [crochets] s'affiche en jaune."),
   fonction: z.string().optional().describe('Fonction au moment des faits ou de la décision'),
   categorie: categorie.optional(),
@@ -35,8 +42,14 @@ const champs = {
   motif: z.string().optional().describe('Infraction, en une phrase'),
   peine: z.string().optional(),
   details: z.string().optional().describe('Contexte, historique de la procédure, réaction de la personne'),
-  photo: z.string().optional().describe("Adresse d'une image (https://… ou /photos/…)"),
+  photo: z.string().optional().describe(
+    "Photo propre à cette affaire (adresse https://…). Chaîne vide : l'affaire reprend la photo de la personne. " +
+      'Pour la photo d’une personne, utilisez modifier_personne.',
+  ),
 };
+type Champs = Partial<Record<keyof typeof champs, string>> & { personne_id?: number };
+const personneId = z.number().int().positive().describe('Identifiant de la personne (voir lister_personnes)');
+const photoUrl = /^(https?:\/\/|\/)\S+$/i;
 
 const id = z.number().int().positive().describe("Identifiant de l'affaire (voir lister_affaires)");
 
@@ -47,21 +60,35 @@ function verifier(a: Fiche): void {
   if (!a.personne.trim() && !a.titre.trim()) err.push('Indiquez une personne ou, pour un groupe, un intitulé.');
   if (!a.motif.trim()) err.push('Le motif est obligatoire.');
   if (!a.date) err.push('Date invalide : utilisez JJ/MM/AAAA, MM/AAAA ou AAAA-MM-JJ.');
-  if (a.photo && !/^(https?:\/\/|\/)\S+$/i.test(a.photo)) err.push("L'adresse de la photo doit commencer par https:// ou /.");
+  if (a.photo && !photoUrl.test(a.photo)) err.push("L'adresse de la photo doit commencer par https:// ou /.");
   for (const s of a.sources) {
     if (!/^https?:\/\/\S+$/i.test(s.url)) err.push(`URL de source invalide : ${s.url}`);
   }
   if (err.length) throw new Refus(err.join(' '));
 }
 
-function appliquer(base: Fiche, p: Partial<Record<keyof typeof champs, string>>): Fiche {
+async function appliquer(base: Fiche, p: Champs): Promise<Fiche> {
   const a: Fiche = { ...base };
+  if (p.personne_id !== undefined && p.personne !== undefined) {
+    throw new Refus('Indiquez soit personne (un nom), soit personne_id, pas les deux.');
+  }
+  if (p.personne_id !== undefined) {
+    const pers = await getPersonne(p.personne_id);
+    if (!pers) throw new Refus(`Aucune personne avec l'identifiant ${p.personne_id}.`);
+    a.personne_id = pers.id;
+    a.personne = pers.nom;
+  }
   for (const [k, v] of Object.entries(p)) {
-    if (v === undefined) continue;
-    if (k === 'date') {
-      a.date = parseDate(v) ?? '';
+    if (v === undefined || k === 'personne_id') continue;
+    if (k === 'personne') {
+      const nom = String(v).trim();
+      a.personne_id = nom ? await ensurePersonne(nom) : null;
+      a.personne = nom ? ((await getPersonne(a.personne_id!))?.nom ?? nom) : '';
+    } else if (k === 'date') {
+
+      a.date = parseDate(String(v)) ?? '';
     } else {
-      (a as unknown as Record<string, string>)[k] = v.trim();
+      (a as unknown as Record<string, string>)[k] = String(v).trim();
     }
   }
   return a;
@@ -76,6 +103,7 @@ function resume(a: Affaire, origine: string) {
     id: a.id,
     intitule: plainTitle(a),
     personne: a.personne,
+    personne_id: a.personne_id,
     statut: a.statut,
     categorie: a.categorie,
     section: sectionOf(a),
@@ -83,13 +111,29 @@ function resume(a: Affaire, origine: string) {
     motif: a.motif,
     publie: a.publie && hasSource(a),
     sources: a.sources.filter((s) => s.url).length,
+    photo: photoDe(a) || null,
     maj_le: a.maj_le,
     adresse_publique: a.publie && hasSource(a) ? `${origine}/affaires/${a.slug}` : null,
   };
 }
 
 function complet(a: Affaire, origine: string) {
-  return { ...a, publie: a.publie && hasSource(a), adresse_publique: resume(a, origine).adresse_publique };
+  return {
+    ...a,
+    photo_affichee: photoDe(a) || null,
+    publie: a.publie && hasSource(a),
+    adresse_publique: resume(a, origine).adresse_publique,
+  };
+}
+
+function fichePersonne(p: Personne, affaires: Affaire[], origine: string) {
+  return { ...p, affaires: affaires.map((a) => resume(a, origine)) };
+}
+
+async function chargerPersonne(n: number): Promise<Personne> {
+  const p = await getPersonne(n);
+  if (!p) throw new Refus(`Aucune personne avec l'identifiant ${n}.`);
+  return p;
 }
 
 const ok = (data: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(data, null, 2) }] });
@@ -133,9 +177,10 @@ export function serveurMcp(origine: string): McpServer {
       categorie: categorie.optional(),
       statut: statut.optional(),
       sans_source: z.boolean().optional().describe('true : seulement les affaires sans aucune source'),
+      personne_id: personneId.optional(),
     },
     annotations: { readOnlyHint: true },
-  }, sur(async (f: { recherche?: string; publie?: boolean; categorie?: string; statut?: string; sans_source?: boolean }) => {
+  }, sur(async (f: { recherche?: string; publie?: boolean; categorie?: string; statut?: string; sans_source?: boolean; personne_id?: number }) => {
     const q = (f.recherche ?? '').toLowerCase().trim();
     const list = (await listAll()).filter((a) => {
       const pub = a.publie && hasSource(a);
@@ -143,6 +188,7 @@ export function serveurMcp(origine: string): McpServer {
       if (f.categorie && a.categorie !== f.categorie) return false;
       if (f.statut && a.statut !== f.statut) return false;
       if (f.sans_source && hasSource(a)) return false;
+      if (f.personne_id !== undefined && a.personne_id !== f.personne_id) return false;
       if (q && ![a.personne, a.titre, a.fonction, a.motif, a.juridiction].join(' ').toLowerCase().includes(q)) return false;
       return true;
     });
@@ -158,15 +204,11 @@ export function serveurMcp(origine: string): McpServer {
 
   s.registerTool('creer_affaire', {
     title: 'Créer une affaire',
-    description: 'Crée une affaire, toujours en brouillon. Obligatoire : personne (ou titre pour un groupe), date, motif. Publiez ensuite avec publier_affaire.',
-    inputSchema: { ...champs, sources: z.array(source).optional().describe('Sources (articles, décisions)') },
-  }, sur(async (p: Partial<Record<keyof typeof champs, string>> & { sources?: Source[] }) => {
+    description: 'Crée une affaire, toujours en brouillon. Obligatoire : personne ou personne_id (ou titre pour un groupe), date, motif. Publiez ensuite avec publier_affaire.',
+    inputSchema: { ...champs, personne_id: personneId.optional(), sources: z.array(source).optional().describe('Sources (articles, décisions)') },
+  }, sur(async (p: Champs & { sources?: Source[] }) => {
     const { sources, ...rest } = p;
-    const base: Fiche = {
-      personne: '', titre: '', fonction: '', categorie: 'condamnation', statut: 'def', date: '', date_affichee: '',
-      juridiction: '', motif: '', peine: '', details: '', photo: '', sources: [], publie: false, maj_le: '',
-    };
-    const a = appliquer(base, rest);
+    const a = await appliquer(blank(), rest);
     a.sources = propres(sources ?? []);
     a.publie = false;
     verifier(a);
@@ -177,12 +219,13 @@ export function serveurMcp(origine: string): McpServer {
   s.registerTool('modifier_affaire', {
     title: 'Modifier une affaire',
     description: "Modifie les champs indiqués d'une affaire ; les autres restent inchangés. Pour les sources, utilisez ajouter_source / retirer_source.",
-    inputSchema: { id, ...champs },
-  }, sur(async ({ id, ...p }: { id: number } & Partial<Record<keyof typeof champs, string>>) => {
+    inputSchema: { id, ...champs, personne_id: personneId.optional() },
+  }, sur(async ({ id, ...p }: { id: number } & Champs) => {
     const { id: _i, slug: _s, ...avant } = await charger(id);
-    const a = appliquer(avant, p);
+    const a = await appliquer(avant, p);
     verifier(a);
     await update(id, a);
+    if (avant.photo !== a.photo) await supprimerPhoto(avant.photo);
     return { message: 'Affaire modifiée.', affaire: complet(await charger(id), origine) };
   }));
 
@@ -239,7 +282,84 @@ export function serveurMcp(origine: string): McpServer {
     const a = await charger(id);
     if (a.publie && hasSource(a)) throw new Refus('Suppression refusée : cette affaire est publiée. Dépubliez-la d\'abord.');
     await remove(id);
+    await supprimerPhoto(a.photo);
     return { message: `Affaire ${id} (« ${plainTitle(a)} ») supprimée.` };
+  }));
+
+  // ——— Personnes ———
+
+  s.registerTool('lister_personnes', {
+    title: 'Lister les personnes',
+    description: "Liste les personnes (fiches réutilisées par les affaires), avec leur photo et leur nombre d'affaires.",
+    inputSchema: { recherche: z.string().optional().describe('Texte cherché dans le nom') },
+    annotations: { readOnlyHint: true },
+  }, sur(async ({ recherche }: { recherche?: string }) => {
+    const q = (recherche ?? '').toLowerCase().trim();
+    const list = (await listPersonnes()).filter((p) => !q || p.nom.toLowerCase().includes(q));
+    return { nombre: list.length, personnes: list };
+  }));
+
+  s.registerTool('lire_personne', {
+    title: 'Lire une personne',
+    description: 'Renvoie une personne et la liste de ses affaires.',
+    inputSchema: { personne_id: personneId },
+    annotations: { readOnlyHint: true },
+  }, sur(async ({ personne_id }: { personne_id: number }) => {
+    const p = await chargerPersonne(personne_id);
+    return fichePersonne(p, await affairesDe(p.id), origine);
+  }));
+
+  s.registerTool('creer_personne', {
+    title: 'Créer une personne',
+    description: "Crée une fiche personne. Refusé si une personne du même nom existe (casse et accents ignorés). Les affaires s'y rattachent ensuite par personne_id ou par son nom.",
+    inputSchema: {
+      nom: z.string().describe('Prénom et nom'),
+      photo: z.string().optional().describe('Adresse https:// de son portrait, reprise par toutes ses affaires'),
+    },
+  }, sur(async ({ nom, photo }: { nom: string; photo?: string }) => {
+    if (!nom.trim()) throw new Refus('Le nom est obligatoire.');
+    if (photo && !photoUrl.test(photo.trim())) throw new Refus("L'adresse de la photo doit commencer par https:// ou /.");
+    try {
+      const n = await createPersonne(nom, (photo ?? '').trim());
+      return { message: 'Personne créée.', personne: await chargerPersonne(n) };
+    } catch (e) {
+      if (e instanceof NomPris) throw new Refus(e.message);
+      throw e;
+    }
+  }));
+
+  s.registerTool('modifier_personne', {
+    title: 'Modifier une personne',
+    description: "Renomme une personne et/ou change sa photo. Le nouveau nom et la photo s'appliquent à toutes ses affaires (sauf celles qui ont leur propre photo).",
+    inputSchema: {
+      personne_id: personneId,
+      nom: z.string().optional(),
+      photo: z.string().optional().describe('Adresse https:// du portrait ; chaîne vide pour retirer la photo'),
+    },
+  }, sur(async ({ personne_id, nom, photo }: { personne_id: number; nom?: string; photo?: string }) => {
+    const avant = await chargerPersonne(personne_id);
+    const p = { nom: nom?.trim() || avant.nom, photo: photo === undefined ? avant.photo : photo.trim() };
+    if (p.photo && !photoUrl.test(p.photo)) throw new Refus("L'adresse de la photo doit commencer par https:// ou /.");
+    try {
+      await updatePersonne(personne_id, p);
+    } catch (e) {
+      if (e instanceof NomPris) throw new Refus(e.message);
+      throw e;
+    }
+    if (avant.photo !== p.photo) await supprimerPhoto(avant.photo);
+    return { message: 'Personne modifiée.', personne: await chargerPersonne(personne_id) };
+  }));
+
+  s.registerTool('supprimer_personne', {
+    title: 'Supprimer une personne',
+    description: "Supprime une fiche personne. Refusé tant qu'une affaire la vise.",
+    inputSchema: { personne_id: personneId },
+    annotations: { destructiveHint: true },
+  }, sur(async ({ personne_id }: { personne_id: number }) => {
+    const p = await chargerPersonne(personne_id);
+    if (!(await removePersonne(personne_id))) throw new Refus('Suppression refusée : des affaires visent cette personne.');
+    await supprimerPhoto(p.photo);
+    return { message: `Personne ${personne_id} (« ${p.nom} ») supprimée.` };
   }));
 
   return s;

@@ -6,3 +6,4 @@ data/*.db-*
 .env
 .DS_Store
 .vercel/
+public/uploads/

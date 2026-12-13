@@ -32,7 +32,9 @@ AFFICHER_BROUILLONS=1 npm run dev
 `/admin` : connexion avec `ADMIN_PASSWORD`.
 
 - Liste des affaires : recherche, filtres (statut, catégorie, publication), tri par colonne, interrupteur de publication.
-- Fiche d'édition : personne, fonction, intitulé affiché (la partie entre `[crochets]` s'affiche en jaune), catégorie, statut, dates, juridiction, motif, peine, détails, photo, sources.
+- Personnes (`/admin/personnes`) : nom et photo de chaque personne. Renommer une personne met à jour toutes ses affaires ; une personne n'est supprimable que si aucune affaire ne la vise.
+- **Photos** : la photo d'une personne s'affiche sur toutes ses affaires, sauf si l'affaire a sa propre photo. On peut envoyer un fichier (réduit à 1200 px dans le navigateur) ou coller l'adresse d'une image.
+- Fiche d'édition : personne (choisie dans la liste, ou « + Nouvelle personne… » pour la créer à l'enregistrement ; un nom déjà connu, casse et accents ignorés, réutilise la fiche existante), fonction, intitulé affiché (la partie entre `[crochets]` s'affiche en jaune), catégorie, statut, dates, juridiction, motif, peine, détails, photo, sources.
 - Règle : **une affaire sans source ne peut pas être publiée**. Elle peut être enregistrée en brouillon.
 - La date de mise à jour est remplie automatiquement à chaque enregistrement.
 
@@ -64,8 +66,19 @@ Inutile de créer la table : le site la crée et la remplit avec les 24 affaires
 | `SESSION_SECRET` | longue chaîne aléatoire (`openssl rand -base64 32`) |
 | `CONTACT_EMAIL` | adresse des boutons « Signaler une erreur » |
 | `MCP_TOKEN` | facultatif : jeton de l'agent IA (voir plus bas), `openssl rand -base64 32` |
+| `BLOB_READ_WRITE_TOKEN` | ajouté automatiquement par Vercel quand un Blob store est connecté au projet (étape 3) |
 
 4. *Deploy*. Chaque push sur `main` redéploie automatiquement.
+
+### 3. Stockage des photos : Vercel Blob
+
+Vercel n'a pas de disque persistant : les photos envoyées depuis le back-office sont stockées dans Vercel Blob (inclus dans l'offre Hobby).
+
+1. Dans le projet Vercel : *Storage → Create Database → Blob*, nommer le store (ex. `photos-affaires`), accès **Public**.
+2. Le connecter au projet (environnements Production et Preview) : Vercel ajoute la variable `BLOB_READ_WRITE_TOKEN`.
+3. Redéployer (*Deployments → … → Redeploy*).
+
+Sans ce store, l'envoi de fichier affiche une erreur ; coller l'adresse https:// d'une image reste possible. En local, sans jeton, les fichiers vont dans `public/uploads/`.
 
 ### Limites des offres gratuites (décembre 2026)
 
@@ -80,13 +93,15 @@ Pensez à exporter la base de temps en temps : `turso db shell affaires-lfi .dum
 
 Le site expose un serveur **MCP** (Model Context Protocol) sur `https://<votre-site>/api/mcp`. Un agent IA (Claude, ou tout client MCP) peut alors gérer le contenu sans passer par le back-office.
 
-Outils proposés : `lister_affaires`, `lire_affaire`, `creer_affaire`, `modifier_affaire`, `ajouter_source`, `retirer_source`, `publier_affaire`, `supprimer_affaire`.
+Outils proposés : `lister_affaires`, `lire_affaire`, `creer_affaire`, `modifier_affaire`, `ajouter_source`, `retirer_source`, `publier_affaire`, `supprimer_affaire`, et pour les personnes `lister_personnes`, `lire_personne`, `creer_personne`, `modifier_personne`, `supprimer_personne`.
+
+Une affaire vise une personne par son nom (`personne`, fiche créée si elle n'existe pas) ou par son identifiant (`personne_id`). La photo d'une personne se règle avec `modifier_personne` (adresse https://) ; le champ `photo` d'une affaire est sa photo propre, vide pour reprendre celle de la personne.
 
 Mêmes règles que le back-office :
 
 - toute affaire créée par l'agent part **en brouillon** ;
 - la publication est **refusée sans au moins une source** ; retirer la dernière source d'une affaire publiée la repasse en brouillon ;
-- seule une affaire non publiée peut être supprimée.
+- seule une affaire non publiée peut être supprimée ; une personne visée par une affaire ne peut pas l'être.
 
 ### Activer l'accès
 
@@ -116,7 +131,8 @@ Vérifiez les faits dans les sources avant de publier : les personnes non défin
 ```
 src/
   lib/model.ts      statuts, catégories, dates, historique de procédure
-  lib/db.ts         accès à la base (Turso / fichier local) et données initiales (seed.json)
+  lib/db.ts         accès à la base (Turso / fichier local), personnes, données initiales (seed.json)
+  lib/photos.ts     stockage des photos (Vercel Blob / public/uploads en local)
   lib/auth.ts       session du back-office
   lib/mcp.ts        outils de l'agent IA (serveur MCP)
   middleware.ts     protection de /admin

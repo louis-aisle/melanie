@@ -1,0 +1,26 @@
+---
+import Admin from '../../layouts/Admin.astro';
+import { checkPassword, isLoggedIn, login } from '../../lib/auth';
+
+let error = '';
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  if (checkPassword(String(fd.get('password') ?? ''))) {
+    login(Astro.cookies, Astro.url.protocol === 'https:');
+    return Astro.redirect('/admin');
+  }
+  error = process.env.ADMIN_PASSWORD ? 'Mot de passe incorrect.' : "ADMIN_PASSWORD n'est pas défini sur le serveur.";
+} else if (isLoggedIn(Astro.cookies)) {
+  return Astro.redirect('/admin');
+}
+---
+<Admin title="Connexion" nav={false}>
+<main class="wrap" style="max-width:420px;padding-top:96px">
+  <form method="post" class="card">
+    <h1 style="font-size:24px">Connexion</h1>
+    <label class="f">Mot de passe<input class="in" type="password" name="password" autocomplete="current-password" required autofocus /></label>
+    {error && <p class="err" role="alert">{error}</p>}
+    <button class="primary" type="submit">Se connecter</button>
+  </form>
+</main>
+</Admin>

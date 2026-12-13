@@ -1,0 +1,6 @@
+---
+interface Props { dir?: 'right' | 'left' | 'down' | 'out'; size?: number; color?: string }
+const { dir = 'right', size = 20, color = 'currentColor' } = Astro.props;
+const d = { right: 'M3 8h10M9 4l4 4-4 4', left: 'M13 8H3M7 4L3 8l4 4', down: 'M8 2v11M3.5 8.5L8 13l4.5-4.5', out: 'M6 3h7v7M13 3L4 12' }[dir];
+---
+<svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke={color} stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={d} /></svg>

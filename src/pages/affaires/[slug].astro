@@ -1,0 +1,112 @@
+---
+import Public from '../../layouts/Public.astro';
+import Arrow from '../../components/Arrow.astro';
+import Tag from '../../components/Tag.astro';
+import Photo from '../../components/Photo.astro';
+import Title from '../../components/Title.astro';
+import { visibles } from '../../lib/public';
+import { CONTACT_HREF } from '../../lib/config';
+import { categorieLabel, dateCourte, dateLongue, etapes, mention, plainTitle } from '../../lib/model';
+
+const list = visibles();
+const a = list.find((x) => x.slug === Astro.params.slug);
+if (!a) return new Response('Affaire introuvable', { status: 404 });
+
+const autres = a.personne ? list.filter((x) => x.id !== a.id && x.personne === a.personne) : [];
+const steps = etapes(a);
+const sources = a.sources.filter((s) => s.url.trim());
+const hostOf = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
+const note = mention(a.statut);
+---
+<Public title={plainTitle(a)} description={`${plainTitle(a)} : ${a.motif}`}>
+<div class="page">
+  <header class="hd">
+    <a href="/" style="text-decoration:none"><span class="rb logo">Les affaires<br /><span>de LFI</span></span></a>
+    <a class="back" href="/"><Arrow dir="left" size={18} />Retour aux affaires</a>
+  </header>
+  <main class="fiche">
+    <article>
+      <div style="display:flex;flex-direction:column;gap:22px">
+        <div class="meta"><Tag statut={a.statut} /><span>{categorieLabel(a)}</span><span aria-hidden="true">·</span>{a.date_affichee ? <span>{a.date_affichee}</span> : <time datetime={a.date}>{dateLongue(a.date)}</time>}</div>
+        <h1 class="rb">{a.titre && !a.personne ? <Title a={a} /> : <>{a.motif}</>}</h1>
+        {a.personne && (
+          <div class="who"><p class="rb">{a.personne}</p><span>{a.fonction}</span></div>
+        )}
+        {!a.personne && (a.fonction || a.motif) && (
+          <div style="display:flex;flex-direction:column;gap:10px">
+            <span style="font-size:16px;font-weight:600">{a.fonction}</span>
+            <p style="margin:0;font:500 22px/31px Rubik,Inter,sans-serif">{a.motif}</p>
+          </div>
+        )}
+      </div>
+
+      {(a.peine || note) && (
+        <div class="peine">
+          {a.peine && <span class="rb k">{a.statut === 'mex' || a.statut === 'pav' ? 'À noter' : 'Peine prononcée'}</span>}
+          {a.peine && <p class="v">{a.peine}</p>}
+          {note && <p class="n" role="note">{note}</p>}
+        </div>
+      )}
+
+      <section style="display:flex;flex-direction:column;gap:20px">
+        <h2 class="rb t">Historique de la procédure</h2>
+        <ol class="steps">
+          {steps.map((s) => (
+            <li class={s.etat}>
+              <span class="sd"><i aria-hidden="true"></i>{s.date}{s.etat === 'actuelle' && s.date !== 'Étape actuelle' ? ' · étape actuelle' : ''}</span>
+              <span class="st">{s.titre}</span>
+              {s.texte && <span class="sx">{s.texte}</span>}
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      {(a.details || a.juridiction) && (
+        <section style="display:flex;flex-direction:column;gap:14px">
+          <h2 class="rb t">Détails</h2>
+          {a.juridiction && <p class="prose"><strong>Juridiction :</strong> {a.juridiction}</p>}
+          {a.details && <p class="prose">{a.details}</p>}
+        </section>
+      )}
+
+      <section style="display:flex;flex-direction:column;gap:16px">
+        <h2 class="rb t">Sources</h2>
+        {sources.length === 0 ? <p class="prose">Source à compléter.</p> : (
+          <div class="srcs">
+            {sources.map((s, i) => (
+              <a class="src" href={s.url} target="_blank" rel="noopener noreferrer">
+                <span class="i"><b class="rb">{i + 1}</b><span><strong>{s.titre || hostOf(s.url)}</strong><small>{hostOf(s.url)}</small></span></span>
+                <Arrow dir="out" color="#ffcb3d" />
+              </a>
+            ))}
+          </div>
+        )}
+      </section>
+    </article>
+
+    <aside>
+      <div class="portrait" aria-hidden="true">
+        <span class="dc"></span><span class="dot"></span>
+        <div class="ar"><Photo src={a.photo} /></div>
+      </div>
+      <dl class="kvs">
+        <div class="kv"><dt>{a.statut === 'mex' ? 'Date de la mise en examen' : a.statut === 'pav' ? 'Date du procès' : 'Date de la décision'}</dt><dd>{dateLongue(a.date)}</dd></div>
+        <div class="kv"><dt>Catégorie</dt><dd>{categorieLabel(a)}</dd></div>
+        <div class="kv"><dt>Fiche mise à jour</dt><dd>{dateLongue(a.maj_le)}</dd></div>
+      </dl>
+      {autres.map((o) => (
+        <a class="other" href={`/affaires/${o.slug}`}>
+          <h2 class="lbl">Autre affaire visant cette personne</h2>
+          <div class="om"><span>{o.date_affichee || dateCourte(o.date)}</span><Tag statut={o.statut} /></div>
+          <span class="ot">{o.motif}</span>
+        </a>
+      ))}
+      <div class="report">
+        <h2 class="rb">Signaler une erreur</h2>
+        <p>Vous êtes concerné ou disposez d'une information plus récente ? Demandez une correction ou exercez votre droit de réponse.</p>
+        <a class="bt" href={CONTACT_HREF}>Demander une correction <Arrow /></a>
+      </div>
+    </aside>
+  </main>
+</div>
+</Public>

@@ -1,0 +1,6 @@
+---
+import { titleParts, type Affaire } from '../lib/model';
+interface Props { a: Pick<Affaire, 'titre' | 'personne'> }
+const parts = titleParts(Astro.props.a);
+---
+{parts.map((p) => (p.hl ? <span class="hl">{p.text}</span> : p.text))}

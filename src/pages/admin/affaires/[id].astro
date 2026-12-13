@@ -1,0 +1,231 @@
+---
+import Admin from '../../../layouts/Admin.astro';
+import { blank, create, getById, remove, update } from '../../../lib/db';
+import {
+  type Affaire, type Categorie, type Statut, type Source,
+  CATEGORIES, CATEGORIE_KEYS, STATUTS, STATUT_KEYS, dateNum, hasSource, parseDate, plainTitle,
+} from '../../../lib/model';
+
+const isNew = Astro.params.id === 'nouvelle';
+const id = isNew ? 0 : Number(Astro.params.id);
+const existing = isNew ? undefined : getById(id);
+if (!isNew && !existing) return Astro.redirect('/admin');
+
+let a: Omit<Affaire, 'id' | 'slug'> = existing ? { ...existing } : blank();
+let dateInput = existing ? dateNum(existing.date) : '';
+const errors: string[] = [];
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const action = String(fd.get('action') ?? 'save');
+  if (action === 'delete' && existing) {
+    remove(id);
+    return Astro.redirect('/admin?ok=supprimee');
+  }
+  const str = (k: string) => String(fd.get(k) ?? '').trim();
+  const titres = fd.getAll('src_titre').map(String);
+  const urls = fd.getAll('src_url').map(String);
+  const sources: Source[] = urls
+    .map((u, i) => ({ titre: (titres[i] ?? '').trim(), url: u.trim() }))
+    .filter((s) => s.url || s.titre);
+  for (const s of sources) {
+    if (s.url && !/^https?:\/\/\S+$/i.test(s.url)) errors.push(`URL de source invalide : ${s.url}`);
+  }
+  dateInput = str('date');
+  const date = parseDate(dateInput);
+  if (!date) errors.push('Date invalide : utilisez le format JJ/MM/AAAA (ou MM/AAAA).');
+  const statut = str('statut') as Statut;
+  const categorie = str('categorie') as Categorie;
+  a = {
+    personne: str('personne'),
+    titre: str('titre'),
+    fonction: str('fonction'),
+    categorie: CATEGORIE_KEYS.includes(categorie) ? categorie : 'condamnation',
+    statut: STATUT_KEYS.includes(statut) ? statut : 'def',
+    date: date ?? '',
+    date_affichee: str('date_affichee'),
+    juridiction: str('juridiction'),
+    motif: str('motif'),
+    peine: str('peine'),
+    details: str('details'),
+    photo: str('photo'),
+    sources,
+    publie: fd.get('publie') === '1',
+    maj_le: a.maj_le,
+  };
+  if (!a.personne && !a.titre) errors.push('Indiquez une personne ou, pour un groupe, un intitulé.');
+  if (!a.motif) errors.push('Le motif est obligatoire.');
+  if (a.photo && !/^(https?:\/\/|\/)\S+$/i.test(a.photo)) errors.push("L'adresse de la photo doit commencer par https:// ou /.");
+  if (!hasSource(a)) a.publie = false;
+
+  if (errors.length === 0) {
+    if (action === 'duplicate') {
+      const nid = create({ ...a, publie: false });
+      return Astro.redirect(`/admin/affaires/${nid}`);
+    }
+    if (existing) {
+      update(id, a);
+      return Astro.redirect('/admin?ok=1');
+    }
+    create(a);
+    return Astro.redirect('/admin?ok=1');
+  }
+}
+
+const ok = hasSource(a);
+const srcRows: Source[] = a.sources.length ? a.sources : [{ titre: '', url: '' }];
+---
+<Admin title={isNew ? 'Nouvelle affaire' : `Modifier : ${plainTitle(a)}`}>
+<main class="wrap" style="padding-top:32px;gap:24px">
+  <div style="display:flex;flex-direction:column;gap:10px">
+    <a href="/admin" style="align-self:flex-start;display:inline-flex;align-items:center;gap:6px;min-height:32px;font-size:14px;color:#a3a9b7;text-decoration:none">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5" /></svg>Affaires</a>
+    <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px">
+      <h1 style="font-size:28px">{isNew ? 'Nouvelle affaire' : "Modifier l'affaire"}</h1>
+      <span class="badge" style="padding:3px 9px;color:#c2c6cf">{a.publie && ok ? 'Publiée' : 'Brouillon'}</span>
+    </div>
+  </div>
+
+  {errors.length > 0 && (
+    <div class="alert" role="alert" style="background:#241212;border-color:#4a2222">
+      <p style="color:#ffc9c9">{errors.map((e) => <>{e}<br /></>)}</p>
+    </div>
+  )}
+
+  <form method="post" id="form" style="display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start">
+    <div style="flex:999 1 640px;min-width:0;display:flex;flex-direction:column;gap:20px">
+      <section class="card">
+        <h2>Personne et classement</h2>
+        <div class="grid2">
+          <label class="f">Personne<small>Laisser vide pour un groupe non nommé</small><input class="in" name="personne" value={a.personne} /></label>
+          <label class="f">Fonction<small>Au moment des faits ou de la décision</small><input class="in" name="fonction" value={a.fonction} /></label>
+          <label class="f full">Intitulé affiché<small>Facultatif · remplace le nom à l'écran ; mettez entre [crochets] la partie en jaune. Ex. Dissolution de la [Jeune Garde]</small><input class="in" name="titre" value={a.titre} /></label>
+          <label class="f">Catégorie<small>Détermine la section du site</small>
+            <select class="in" name="categorie">{CATEGORIE_KEYS.map((k) => <option value={k} selected={a.categorie === k}>{CATEGORIES[k]}</option>)}</select>
+          </label>
+          <label class="f">Statut<small>Aperçu de la pastille affichée sur le site</small>
+            <span style="display:flex;gap:10px;align-items:center">
+              <select class="in" name="statut" id="statut">{STATUT_KEYS.map((k) => <option value={k} selected={a.statut === k}>{STATUTS[k].label}</option>)}</select>
+              <span id="pill" class={`pill p-${a.statut}`}>{STATUTS[a.statut].label}</span>
+            </span>
+          </label>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Décision</h2>
+        <div class="grid2">
+          <label class="f">Date<small>Décision ou mise en examen · JJ/MM/AAAA</small><input class="in" name="date" value={dateInput} placeholder="11/12/2026" required /></label>
+          <label class="f">Date affichée<small>Facultatif, remplace la date à l'écran</small><input class="in" name="date_affichee" value={a.date_affichee} placeholder="Ex. Procès prévu le 10 févr. 2027" /></label>
+          <label class="f full">Juridiction<input class="in" name="juridiction" value={a.juridiction} placeholder="Ex. Tribunal correctionnel de Marseille" /></label>
+          <label class="f full">Motif<small>Infraction, en une phrase</small><input class="in" name="motif" value={a.motif} required /></label>
+          <label class="f full">Peine<small>Facultatif</small><input class="in" name="peine" value={a.peine} /></label>
+          <label class="f full">Détails<small>Facultatif · contexte, historique de la procédure, réaction de la personne</small><textarea class="in" name="details" rows="5" style="resize:vertical">{a.details}</textarea></label>
+          <label class="f full">Photo<small>Facultatif · adresse d'une image (https://… ou /photos/…)</small><input class="in" name="photo" value={a.photo} /></label>
+        </div>
+      </section>
+
+      <section class={ok ? 'card' : 'card need'} id="sources">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
+          <h2>Sources <span style="color:#8a90a0;font-weight:400">· au moins une obligatoire pour publier</span></h2>
+          <span class="warn" id="srcwarn" hidden={ok}>Source à compléter</span>
+        </div>
+        <div id="rows" style="display:flex;flex-direction:column;gap:12px">
+          {srcRows.map((s) => (
+            <div class="src-row">
+              <label class="f">Titre<input class="in" name="src_titre" value={s.titre} placeholder="Ex. Titre de l'article — Média" /></label>
+              <label class="f">URL<input class="in" name="src_url" type="url" value={s.url} placeholder="https://" /></label>
+              <button type="button" class="ib dl" data-del aria-label="Retirer cette source">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+              </button>
+            </div>
+          ))}
+        </div>
+        <button type="button" class="add" id="addsrc">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>Ajouter une source</button>
+        <p class="hint" id="srchint" hidden={ok}>Ajoutez au moins une source pour pouvoir publier cette affaire.</p>
+      </section>
+    </div>
+
+    <aside style="flex:1 1 300px;display:flex;flex-direction:column;gap:16px">
+      <div class="card" style="gap:16px">
+        <h2>Publication</h2>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
+          <div style="display:flex;flex-direction:column;gap:2px"><span style="font-size:14px">Publié sur le site</span><span style="font-size:12px;color:#8a90a0">Nécessite au moins une source</span></div>
+          <input type="hidden" name="publie" id="publie" value={a.publie && ok ? '1' : '0'} />
+          <button type="button" class="tg" role="switch" id="pubsw" aria-checked={a.publie && ok ? 'true' : 'false'} aria-label="Publié" disabled={!ok}><span></span></button>
+        </div>
+        <div style="padding-top:14px;border-top:1px solid #1c202a;display:flex;flex-direction:column;gap:4px">
+          <span style="font-size:12px;color:#8a90a0">Dernière mise à jour</span>
+          <span style="font-size:14px;color:#c9cdd7">{isNew ? '—' : dateNum(a.maj_le)} · remplie automatiquement à l'enregistrement</span>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px;padding-top:4px">
+          <button class="primary" type="submit" name="action" value="save">Enregistrer</button>
+          <a class="ghost" href="/admin">Annuler</a>
+        </div>
+      </div>
+      {!isNew && (
+        <div class="card" style="gap:12px">
+          <h2>Autres actions</h2>
+          <button class="ghost" type="submit" name="action" value="duplicate" style="justify-content:flex-start">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="8.5" height="8.5" rx="1.5" /><path d="M10.5 5V3.5A1 1 0 0 0 9.5 2.5h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1H5" /></svg>Dupliquer</button>
+          <button class="ghost danger" type="submit" name="action" value="delete" formnovalidate id="del" style="justify-content:flex-start">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4" /></svg>Supprimer…</button>
+        </div>
+      )}
+    </aside>
+  </form>
+</main>
+
+<template id="tpl">
+  <div class="src-row">
+    <label class="f">Titre<input class="in" name="src_titre" placeholder="Ex. Titre de l'article — Média" /></label>
+    <label class="f">URL<input class="in" name="src_url" type="url" placeholder="https://" /></label>
+    <button type="button" class="ib dl" data-del aria-label="Retirer cette source">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+    </button>
+  </div>
+</template>
+
+<script>
+  const LABELS: Record<string, string> = { def: 'Définitive', app: 'Appel', '1re': '1re instance', mex: 'Mise en examen', pav: 'Procès à venir', adm: 'Décision administrative', rel: 'Relaxe' };
+  const statut = document.getElementById('statut') as HTMLSelectElement;
+  const pill = document.getElementById('pill')!;
+  statut.addEventListener('change', () => { pill.className = `pill p-${statut.value}`; pill.textContent = LABELS[statut.value]; });
+
+  const rowsEl = document.getElementById('rows')!;
+  const tpl = document.getElementById('tpl') as HTMLTemplateElement;
+  const sw = document.getElementById('pubsw') as HTMLButtonElement;
+  const pub = document.getElementById('publie') as HTMLInputElement;
+  const card = document.getElementById('sources')!;
+  function refresh() {
+    const has = Array.from(rowsEl.querySelectorAll<HTMLInputElement>('input[name=src_url]')).some((i) => /^https?:\/\/\S+$/i.test(i.value.trim()));
+    sw.disabled = !has;
+    if (!has) { sw.setAttribute('aria-checked', 'false'); pub.value = '0'; }
+    card.classList.toggle('need', !has);
+    document.getElementById('srcwarn')!.hidden = has;
+    document.getElementById('srchint')!.hidden = has;
+  }
+  document.getElementById('addsrc')!.addEventListener('click', () => {
+    rowsEl.appendChild(tpl.content.cloneNode(true));
+    rowsEl.querySelector<HTMLInputElement>('.src-row:last-child input')!.focus();
+  });
+  rowsEl.addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest('[data-del]');
+    if (!b) return;
+    const row = b.closest('.src-row')!;
+    if (rowsEl.children.length > 1) row.remove();
+    else row.querySelectorAll('input').forEach((i) => (i.value = ''));
+    refresh();
+  });
+  rowsEl.addEventListener('input', refresh);
+  sw.addEventListener('click', () => {
+    const on = sw.getAttribute('aria-checked') !== 'true';
+    sw.setAttribute('aria-checked', String(on));
+    pub.value = on ? '1' : '0';
+  });
+  document.getElementById('del')?.addEventListener('click', (e) => {
+    if (!confirm('Supprimer définitivement cette affaire ?')) e.preventDefault();
+  });
+</script>
+</Admin>

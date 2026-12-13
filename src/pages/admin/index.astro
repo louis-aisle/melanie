@@ -1,0 +1,141 @@
+---
+import Admin from '../../layouts/Admin.astro';
+import { listAll, setPublie, getById } from '../../lib/db';
+import { CATEGORIES, CATEGORIE_KEYS, STATUTS, STATUT_KEYS, dateNum, hasSource, plainTitle } from '../../lib/model';
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const id = Number(fd.get('id'));
+  const a = getById(id);
+  if (a) setPublie(id, fd.get('publie') === '1' && hasSource(a));
+  return Astro.redirect('/admin');
+}
+
+const list = listAll();
+const pub = list.filter((a) => a.publie && hasSource(a)).length;
+const sansSource = list.filter((a) => !hasSource(a)).length;
+const flash = Astro.url.searchParams.get('ok');
+const s = (n: number, mot: string) => `${n} ${mot}${n > 1 ? 's' : ''}`;
+const icon = {
+  edit: 'M11.5 2.5l2 2L6 12l-3 1 1-3 7.5-7.5z',
+};
+---
+<Admin title="Affaires">
+<main class="wrap">
+  <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px">
+    <div style="display:flex;flex-direction:column;gap:4px">
+      <h1>Affaires</h1>
+      <p class="muted">{s(list.length, 'affaire')} · {s(pub, 'publiée')} · {s(list.length - pub, 'brouillon')}</p>
+    </div>
+    <a class="primary" href="/admin/affaires/nouvelle">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>Nouvelle affaire</a>
+  </div>
+
+  {flash && <div class="alert ok" role="status"><p>{flash === 'supprimee' ? 'Affaire supprimée.' : 'Modifications enregistrées.'}</p></div>}
+
+  {sansSource > 0 && (
+    <div class="alert" role="status">
+      <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="#f5c27a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.8l6.5 11.4H1.5L8 1.8zM8 6.5v3M8 11.6v.1" /></svg>
+      <p>{sansSource > 1 ? `${sansSource} affaires n'ont aucune source. Elles restent en brouillon tant qu'une source n'a pas été ajoutée.` : "1 affaire n'a aucune source. Elle reste en brouillon tant qu'une source n'a pas été ajoutée."}</p>
+    </div>
+  )}
+
+  <div class="filters">
+    <label class="search">
+      <span class="sr">Rechercher</span>
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#8a90a0" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5L14 14" /></svg>
+      <input id="q" class="ctl" type="search" placeholder="Rechercher une personne ou une affaire" />
+    </label>
+    <select id="fs" class="ctl" aria-label="Statut"><option value="">Tous les statuts</option>{STATUT_KEYS.map((k) => <option value={k}>{STATUTS[k].label}</option>)}</select>
+    <select id="fc" class="ctl" aria-label="Catégorie"><option value="">Toutes les catégories</option>{CATEGORIE_KEYS.map((k) => <option value={k}>{CATEGORIES[k]}</option>)}</select>
+    <select id="fp" class="ctl" aria-label="Publication"><option value="">Publiées et brouillons</option><option value="pub">Publiées</option><option value="brouillon">Brouillons</option><option value="nosrc">Source à compléter</option></select>
+  </div>
+
+  <div style="overflow-x:auto">
+    <table class="t" id="tbl">
+      <thead><tr>
+        <th scope="col" style="width:8%">Publié</th>
+        <th scope="col" style="width:10%" aria-sort="descending" data-k="date"><button>Date</button></th>
+        <th scope="col" style="width:15%" data-k="statut"><button>Statut</button></th>
+        <th scope="col" style="width:22%" data-k="nom"><button>Personne ou affaire</button></th>
+        <th scope="col" style="width:13%" data-k="cat"><button>Catégorie</button></th>
+        <th scope="col" style="width:13%">Sources</th>
+        <th scope="col" style="width:9%" data-k="maj"><button>Mise à jour</button></th>
+        <th scope="col" style="width:10%"><span class="sr">Actions</span></th>
+      </tr></thead>
+      <tbody>
+        {list.map((a) => {
+          const ok = hasSource(a);
+          const on = a.publie && ok;
+          const n = a.sources.filter((x) => x.url.trim()).length;
+          return (
+            <tr data-date={a.date} data-statut={a.statut} data-nom={plainTitle(a).toLowerCase()} data-cat={a.categorie} data-maj={a.maj_le}
+                data-pub={on ? 'pub' : 'brouillon'} data-src={ok ? '1' : '0'} data-txt={`${plainTitle(a)} ${a.personne} ${a.motif} ${a.fonction}`.toLowerCase()}>
+              <td>
+                <form method="post" style="margin:0">
+                  <input type="hidden" name="id" value={a.id} />
+                  <input type="hidden" name="publie" value={on ? '0' : '1'} />
+                  <button class="tg" type="submit" role="switch" aria-checked={on ? 'true' : 'false'} aria-label={`Publier : ${plainTitle(a)}`} disabled={!ok} title={ok ? (on ? 'Retirer du site' : 'Publier sur le site') : 'Ajoutez une source pour publier'}><span></span></button>
+                </form>
+              </td>
+              <td><div class="d">{dateNum(a.date)}</div></td>
+              <td><span class={`pill p-${a.statut}`}>{STATUTS[a.statut].label}</span></td>
+              <td><div class="nm">{plainTitle(a)}</div></td>
+              <td><div class="ct">{CATEGORIES[a.categorie]}</div></td>
+              <td>{ok ? <span class="srcok">{n} source{n > 1 ? 's' : ''}</span> : <span class="warn">Source à compléter</span>}</td>
+              <td><div class="d">{dateNum(a.maj_le)}</div></td>
+              <td><div class="ac">
+                <a class="ib" href={`/admin/affaires/${a.id}`} aria-label={`Modifier : ${plainTitle(a)}`}>
+                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d={icon.edit} /></svg>
+                </a>
+                {on && <a class="ib" href={`/affaires/${a.slug}`} target="_blank" aria-label={`Voir sur le site : ${plainTitle(a)}`}>
+                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h7v7M13 3L4 12" /></svg>
+                </a>}
+              </div></td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+    <p id="none" class="muted" style="display:none;padding:16px 4px">Aucune affaire ne correspond à ces filtres.</p>
+  </div>
+</main>
+
+<script>
+  const tbody = document.querySelector<HTMLTableSectionElement>('#tbl tbody')!;
+  const rows = Array.from(tbody.querySelectorAll<HTMLTableRowElement>('tr'));
+  const q = document.getElementById('q') as HTMLInputElement;
+  const fs = document.getElementById('fs') as HTMLSelectElement;
+  const fc = document.getElementById('fc') as HTMLSelectElement;
+  const fp = document.getElementById('fp') as HTMLSelectElement;
+  const none = document.getElementById('none')!;
+  function filter() {
+    const t = q.value.trim().toLowerCase();
+    let shown = 0;
+    for (const r of rows) {
+      const d = r.dataset;
+      const okP = !fp.value || (fp.value === 'nosrc' ? d.src === '0' : d.pub === fp.value);
+      const vis = (!t || d.txt!.includes(t)) && (!fs.value || d.statut === fs.value) && (!fc.value || d.cat === fc.value) && okP;
+      r.hidden = !vis;
+      if (vis) shown++;
+    }
+    none.style.display = shown ? 'none' : 'block';
+  }
+  [q, fs, fc, fp].forEach((el) => el.addEventListener('input', filter));
+
+  document.querySelectorAll<HTMLTableCellElement>('th[data-k]').forEach((th) => {
+    th.querySelector('button')!.addEventListener('click', () => {
+      const k = th.dataset.k!;
+      const asc = th.getAttribute('aria-sort') === 'descending';
+      document.querySelectorAll('th[aria-sort]').forEach((o) => o.removeAttribute('aria-sort'));
+      th.setAttribute('aria-sort', asc ? 'ascending' : 'descending');
+      const sorted = rows.slice().sort((a, b) => {
+        const x = a.dataset[k] ?? '';
+        const y = b.dataset[k] ?? '';
+        return (asc ? 1 : -1) * x.localeCompare(y, 'fr');
+      });
+      sorted.forEach((r) => tbody.appendChild(r));
+    });
+  });
+</script>
+</Admin>

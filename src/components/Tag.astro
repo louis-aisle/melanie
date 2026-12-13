@@ -1,0 +1,6 @@
+---
+import { STATUTS, type Statut } from '../lib/model';
+interface Props { statut: Statut }
+const { statut } = Astro.props;
+---
+<span class={`tag t-${statut}`}>{STATUTS[statut].label}</span>

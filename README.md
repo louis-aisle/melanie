@@ -2,13 +2,13 @@
 
 Site public (diaporama des affaires, fiches) et back-office d'édition, d'après le design « Affaires judiciaires LFI ».
 
-- **Astro 7** en rendu serveur, adaptateur **Node** (mode `standalone`)
-- **SQLite** via le module `node:sqlite` intégré à Node (aucune dépendance native)
+- **Astro 7** en rendu serveur, déployé sur **Vercel** (offre gratuite Hobby)
+- Base **Turso** (SQLite hébergé, offre gratuite) ; en local, un simple fichier SQLite
 - Back-office protégé par un mot de passe unique, session en cookie signé
 
 ## Prérequis
 
-Node.js **22.13 ou plus récent**.
+Node.js **22 ou plus récent**.
 
 ## Démarrer en local
 
@@ -18,7 +18,7 @@ cp .env.example .env        # puis renseigner ADMIN_PASSWORD et SESSION_SECRET
 npm run dev                 # http://localhost:4321
 ```
 
-Au premier lancement, la base `data/affaires.db` est créée et remplie avec les 24 affaires du design, **en brouillon et sans source**.
+Au premier lancement (sans `TURSO_DATABASE_URL`), la base locale `data/affaires.db` est créée et remplie avec les 24 affaires du design, **en brouillon et sans source**.
 Le site public n'affiche que les affaires **publiées et sourcées** : il est donc vide tant qu'aucune source n'a été ajoutée.
 
 Pour prévisualiser toutes les affaires (brouillons compris) :
@@ -38,31 +38,49 @@ AFFICHER_BROUILLONS=1 npm run dev
 
 La section du site dépend de la catégorie : « Condamnation » → Condamnations, « Procédure en cours » → Procédures en cours, « Jeune Garde » → selon le statut (mise en examen ou procès à venir → Procédures, sinon Condamnations).
 
-## Mise en production
+## Mise en production (gratuite) : Turso + Vercel
 
-```sh
-npm ci
-npm run build
-HOST=0.0.0.0 PORT=8080 ADMIN_PASSWORD=… SESSION_SECRET=… CONTACT_EMAIL=… DATA_DIR=/var/lib/affaires npm start
-```
+### 1. Créer la base Turso
 
-| Variable | Rôle |
+Dans le tableau de bord Turso (ou avec la CLI `turso`) :
+
+1. Créer une base, par exemple `affaires-lfi`, dans la région la plus proche (Europe).
+2. Récupérer son **URL** (`libsql://affaires-lfi-<compte>.turso.io`) : `turso db show affaires-lfi --url`.
+3. Créer un **jeton d'accès** pour cette base : `turso db tokens create affaires-lfi`.
+
+Inutile de créer la table : le site la crée et la remplit avec les 24 affaires au premier affichage.
+
+### 2. Importer le projet dans Vercel
+
+1. *Add New… → Project*, choisir le dépôt GitHub `louis-aisle/melanie`, branche `main`.
+2. Vercel détecte Astro : laisser les réglages par défaut.
+3. Dans *Environment Variables*, ajouter :
+
+| Variable | Valeur |
 | --- | --- |
-| `ADMIN_PASSWORD` | Mot de passe du back-office (obligatoire) |
-| `SESSION_SECRET` | Secret de signature du cookie de session (obligatoire en production) |
-| `CONTACT_EMAIL` | Adresse des boutons « Signaler une erreur » et « Demander une correction » |
-| `DATA_DIR` | Dossier de la base SQLite ; il doit être **persistant** (volume) |
-| `HOST`, `PORT` | Adresse d'écoute du serveur Node |
+| `TURSO_DATABASE_URL` | URL `libsql://…` de l'étape 1 |
+| `TURSO_AUTH_TOKEN` | jeton de l'étape 1 |
+| `ADMIN_PASSWORD` | mot de passe du back-office |
+| `SESSION_SECRET` | longue chaîne aléatoire (`openssl rand -base64 32`) |
+| `CONTACT_EMAIL` | adresse des boutons « Signaler une erreur » |
 
-Il faut un hébergeur qui exécute un processus Node avec un disque persistant (VPS, Fly.io, Railway, Render avec disque, etc.).
-Pensez à sauvegarder régulièrement le fichier `affaires.db`.
+4. *Deploy*. Chaque push sur `main` redéploie automatiquement.
+
+### Limites des offres gratuites (décembre 2026)
+
+- **Turso Free** : 100 bases, 5 Go, 500 millions de lignes lues et 10 millions écrites par mois. Pas de dépassement payant possible : au-delà, il faut passer à une offre payante.
+- **Vercel Hobby** : réservé à un usage personnel non commercial ; 1 million d'invocations de fonctions et 100 Go de transfert par mois.
+
+Largement suffisant pour ce site (24 affaires, chaque page lit au plus quelques dizaines de lignes).
+
+Pensez à exporter la base de temps en temps : `turso db shell affaires-lfi .dump > sauvegarde.sql`.
 
 ## Structure
 
 ```
 src/
   lib/model.ts      statuts, catégories, dates, historique de procédure
-  lib/db.ts         accès SQLite et données initiales (seed.json)
+  lib/db.ts         accès à la base (Turso / fichier local) et données initiales (seed.json)
   lib/auth.ts       session du back-office
   middleware.ts     protection de /admin
   pages/index.astro             accueil (diaporama)

@@ -8,7 +8,7 @@ import { visibles } from '../../lib/public';
 import { CONTACT_HREF } from '../../lib/config';
 import { categorieLabel, dateCourte, dateLongue, etapes, mention, plainTitle } from '../../lib/model';
 
-const list = visibles();
+const list = await visibles();
 const a = list.find((x) => x.slug === Astro.params.slug);
 if (!a) return new Response('Affaire introuvable', { status: 404 });
 

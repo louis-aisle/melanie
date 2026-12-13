@@ -8,7 +8,7 @@ import {
 
 const isNew = Astro.params.id === 'nouvelle';
 const id = isNew ? 0 : Number(Astro.params.id);
-const existing = isNew ? undefined : getById(id);
+const existing = isNew ? undefined : await getById(id);
 if (!isNew && !existing) return Astro.redirect('/admin');
 
 let a: Omit<Affaire, 'id' | 'slug'> = existing ? { ...existing } : blank();
@@ -19,7 +19,7 @@ if (Astro.request.method === 'POST') {
   const fd = await Astro.request.formData();
   const action = String(fd.get('action') ?? 'save');
   if (action === 'delete' && existing) {
-    remove(id);
+    await remove(id);
     return Astro.redirect('/admin?ok=supprimee');
   }
   const str = (k: string) => String(fd.get(k) ?? '').trim();
@@ -60,14 +60,14 @@ if (Astro.request.method === 'POST') {
 
   if (errors.length === 0) {
     if (action === 'duplicate') {
-      const nid = create({ ...a, publie: false });
+      const nid = await create({ ...a, publie: false });
       return Astro.redirect(`/admin/affaires/${nid}`);
     }
     if (existing) {
-      update(id, a);
+      await update(id, a);
       return Astro.redirect('/admin?ok=1');
     }
-    create(a);
+    await create(a);
     return Astro.redirect('/admin?ok=1');
   }
 }

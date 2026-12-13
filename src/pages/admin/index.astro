@@ -6,12 +6,12 @@ import { CATEGORIES, CATEGORIE_KEYS, STATUTS, STATUT_KEYS, dateNum, hasSource, p
 if (Astro.request.method === 'POST') {
   const fd = await Astro.request.formData();
   const id = Number(fd.get('id'));
-  const a = getById(id);
-  if (a) setPublie(id, fd.get('publie') === '1' && hasSource(a));
+  const a = await getById(id);
+  if (a) await setPublie(id, fd.get('publie') === '1' && hasSource(a));
   return Astro.redirect('/admin');
 }
 
-const list = listAll();
+const list = await listAll();
 const pub = list.filter((a) => a.publie && hasSource(a)).length;
 const sansSource = list.filter((a) => !hasSource(a)).length;
 const flash = Astro.url.searchParams.get('ok');

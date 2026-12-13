@@ -26,7 +26,11 @@ export const ALL: APIRoute = async ({ request, url }) => {
     return json(503, 'Accès agent désactivé : définissez MCP_TOKEN (32 caractères au moins).');
   }
   if (!autorise(request)) {
-    return json(401, 'Jeton manquant ou invalide.', { 'www-authenticate': 'Bearer realm="affaires-lfi"' });
+    return json(401, 'Jeton manquant ou invalide.');
+  }
+  // Serveur sans état : pas de flux SSE ouvert en GET (il resterait pendu jusqu'au délai max de Vercel).
+  if (request.method !== 'POST') {
+    return json(405, 'Méthode non autorisée : utilisez POST.', { allow: 'POST' });
   }
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,

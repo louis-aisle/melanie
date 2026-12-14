@@ -1,9 +1,23 @@
 ---
 import Admin from '../../../layouts/Admin.astro';
 import { listPersonnes } from '../../../lib/db';
+import { type Resultat, completerDepuisWikimedia } from '../../../lib/wikimedia';
+import { PhotoRefusee } from '../../../lib/photos';
+
+let resultats: Resultat[] | null = null;
+let erreur = '';
+if (Astro.request.method === 'POST') {
+  try {
+    resultats = await completerDepuisWikimedia();
+  } catch (e) {
+    if (!(e instanceof PhotoRefusee)) throw e;
+    erreur = e.message;
+  }
+}
 import { photoStockee } from '../../../lib/model';
 
 const list = await listPersonnes();
+const ETATS = { ajoutee: 'Photo ajoutée', aucune: 'Aucune photo', refusee: 'Refusée' } as const;
 const flash = Astro.url.searchParams.get('ok');
 const sansPhoto = list.filter((p) => !p.photo).length;
 ---
@@ -17,6 +31,19 @@ const sansPhoto = list.filter((p) => !p.photo).length;
     <a class="primary" href="/admin/personnes/nouvelle">
       <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>Nouvelle personne</a>
   </div>
+
+  <form method="post" class="card" style="gap:12px">
+    <h2>Compléter les photos depuis Wikipédia</h2>
+    <p class="muted">Pour chaque personne sans photo : prend le portrait de sa page Wikipédia (ou le fichier Wikimedia déjà indiqué), seulement s'il est sous licence libre, le copie sur le site et remplit le crédit. Vérifiez ensuite le résultat.</p>
+    <button class="primary" type="submit" style="align-self:flex-start">Compléter depuis Wikipédia</button>
+  </form>
+
+  {erreur && <div class="alert" role="alert" style="background:#241212;border-color:#4a2222"><p style="color:#ffc9c9">{erreur}</p></div>}
+  {resultats && (
+    <div class="alert ok" role="status" style="flex-direction:column;align-items:flex-start;gap:6px">
+      {resultats.length === 0 ? <p>Toutes les personnes ont déjà une photo.</p> : resultats.map((r) => <p><strong>{r.nom}</strong> : {ETATS[r.etat]} · {r.detail}</p>)}
+    </div>
+  )}
 
   {flash && <div class="alert ok" role="status"><p>{flash === 'supprimee' ? 'Personne supprimée.' : 'Modifications enregistrées.'}</p></div>}
 

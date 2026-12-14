@@ -12,6 +12,7 @@ import {
   hasSource, parseDate, photoDe, plainTitle, sectionOf, slugify,
 } from './model';
 import { PhotoRefusee, importerPhoto, supprimerPhoto } from './photos';
+import { completerDepuisWikimedia } from './wikimedia';
 
 type Fiche = Omit<Affaire, 'id' | 'slug'>;
 
@@ -390,6 +391,15 @@ export function serveurMcp(origine: string): McpServer {
     }
     return { a_importer: liste.length, importees, echecs };
   }));
+
+  s.registerTool('completer_photos_wikipedia', {
+    title: 'Compléter les photos depuis Wikipédia',
+    description:
+      "Pour chaque personne sans photo affichée : prend le portrait de sa page Wikipédia (ou le fichier Wikimedia déjà indiqué), " +
+      "seulement s'il est sous licence libre (CC, CC0, domaine public), le copie dans le stockage du site et remplit le crédit (auteur, licence, page d'origine).",
+    inputSchema: {},
+    annotations: { openWorldHint: true },
+  }, sur(async () => ({ resultats: await completerDepuisWikimedia() })));
 
   s.registerTool('supprimer_personne', {
     title: 'Supprimer une personne',

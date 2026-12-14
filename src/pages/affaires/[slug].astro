@@ -6,7 +6,7 @@ import Photo from '../../components/Photo.astro';
 import Title from '../../components/Title.astro';
 import { visibles } from '../../lib/public';
 import { CONTACT_HREF } from '../../lib/config';
-import { categorieLabel, dateCourte, dateLongue, etapes, mention, photoDe, plainTitle } from '../../lib/model';
+import { categorieLabel, dateCourte, dateLongue, creditDe, etapes, mention, photoDe, plainTitle } from '../../lib/model';
 
 const list = await visibles();
 const a = list.find((x) => x.slug === Astro.params.slug);
@@ -17,6 +17,7 @@ const steps = etapes(a);
 const sources = a.sources.filter((s) => s.url.trim());
 const hostOf = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
 const note = mention(a.statut);
+const credit = creditDe(a);
 ---
 <Public title={plainTitle(a)} description={`${plainTitle(a)} : ${a.motif}`}>
 <div class="page">
@@ -89,6 +90,9 @@ const note = mention(a.statut);
         <span class="dc"></span><span class="dot"></span>
         <div class="ar"><Photo src={photoDe(a)} alt={a.personne} /></div>
       </div>
+      {credit && (
+        <p class="credit">Photo : {credit.source ? <a href={credit.source} target="_blank" rel="noopener noreferrer">{credit.credit || 'source'}</a> : credit.credit}</p>
+      )}
       <dl class="kvs">
         <div class="kv"><dt>{a.statut === 'mex' ? 'Date de la mise en examen' : a.statut === 'pav' ? 'Date du procès' : 'Date de la décision'}</dt><dd>{dateLongue(a.date)}</dd></div>
         <div class="kv"><dt>Catégorie</dt><dd>{categorieLabel(a)}</dd></div>

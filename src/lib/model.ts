@@ -29,6 +29,8 @@ export interface Personne {
   id: number;
   nom: string;
   photo: string; // adresse de l'image ('' = aucune)
+  photo_credit: string; // auteur et licence, ex. « TrisHR, CC BY-SA 4.0 »
+  photo_source: string; // page d'origine de l'image (ex. Wikimedia Commons)
 }
 
 export interface Affaire {
@@ -50,8 +52,12 @@ export interface Affaire {
   details: string;
   /** Photo propre à l'affaire ('' = reprendre celle de la personne). */
   photo: string;
-  /** Photo de la personne (lecture seule, lue dans la table personnes). */
+  photo_credit: string;
+  photo_source: string;
+  /** Photo de la personne et son crédit (lecture seule, lus dans la table personnes). */
   photo_personne: string;
+  credit_personne: string;
+  source_personne: string;
   sources: Source[];
   publie: boolean;
   maj_le: string; // AAAA-MM-JJ
@@ -83,6 +89,14 @@ export function photoStockee(url: string): boolean {
  */
 export function photoDe(a: Pick<Affaire, 'photo' | 'photo_personne'>): string {
   return [a.photo, a.photo_personne].find((u) => u && photoStockee(u)) ?? '';
+}
+
+/** Crédit de la photo affichée (celle de l'affaire ou, à défaut, celle de la personne). */
+export function creditDe(a: Pick<Affaire, 'photo' | 'photo_personne' | 'photo_credit' | 'photo_source' | 'credit_personne' | 'source_personne'>): { credit: string; source: string } | null {
+  const u = photoDe(a);
+  if (!u) return null;
+  const r = u === a.photo ? { credit: a.photo_credit, source: a.photo_source } : { credit: a.credit_personne, source: a.source_personne };
+  return r.credit || r.source ? r : null;
 }
 
 export function hasSource(a: Pick<Affaire, 'sources'>): boolean {

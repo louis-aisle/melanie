@@ -215,3 +215,11 @@ a{color:var(--creme)}a:hover{color:var(--jaune)}
 *{animation:none!important;transition:none!important}
 .sc{scroll-behavior:auto}
 }
+
+.credit{margin:-8px 0 0;font-size:12px;line-height:17px;opacity:.8;text-align:center}
+.credit a{color:inherit}
+.credits{max-width:820px;margin:0 auto;padding:24px 20px 80px;display:flex;flex-direction:column;gap:18px}
+.credits ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:12px}
+.credits li{display:flex;gap:14px;align-items:center}
+.credits li img{width:56px;height:56px;border-radius:12px;object-fit:cover;flex:none}
+.credits a{color:inherit}

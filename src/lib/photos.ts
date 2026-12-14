@@ -112,3 +112,10 @@ export async function photoDuFormulaire(fd: FormData, champ: string, nomFichier:
   // Une adresse externe est téléchargée et copiée dans le store : le site n'affiche que ses propres images.
   return importerPhoto(String(fd.get(champ) ?? ''), nomFichier);
 }
+
+/** Crédit et page d'origine saisis avec la photo (voir PhotoField.astro). */
+export function creditDuFormulaire(fd: FormData, champ: string): { photo_credit: string; photo_source: string } {
+  const source = String(fd.get(`${champ}_source`) ?? '').trim();
+  if (source && !/^https?:\/\/\S+$/i.test(source)) throw new PhotoRefusee("La page d'origine de la photo doit commencer par https://.");
+  return { photo_credit: String(fd.get(`${champ}_credit`) ?? '').trim(), photo_source: source };
+}

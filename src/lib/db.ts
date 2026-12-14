@@ -51,6 +51,13 @@ async function open(): Promise<Client> {
   if (!cols.includes('personne_id')) {
     await c.execute('ALTER TABLE affaires ADD COLUMN personne_id INTEGER REFERENCES personnes(id)');
   }
+  // Crédit de la photo (auteur, licence) et page d'origine : exigés par les licences Creative Commons BY / BY-SA.
+  const colsP = (await c.execute('PRAGMA table_info(personnes)')).rows.map((r) => String(r.name));
+  for (const [table, existantes] of [['affaires', cols], ['personnes', colsP]] as const) {
+    for (const col of ['photo_credit', 'photo_source']) {
+      if (!existantes.includes(col)) await c.execute(`ALTER TABLE ${table} ADD COLUMN ${col} TEXT NOT NULL DEFAULT ''`);
+    }
+  }
   const n = await c.execute('SELECT COUNT(*) AS n FROM affaires');
   if (Number(n.rows[0].n) === 0) {
     for (const s of seed as Partial<Affaire>[]) {
@@ -92,7 +99,7 @@ type Fiche = Omit<Affaire, 'id' | 'slug'>;
 
 export function blank(): Fiche {
   return {
-    personne_id: null, personne: '', photo_personne: '', titre: '', fonction: '', categorie: 'condamnation', statut: 'def', date: '',
+    personne_id: null, personne: '', photo_personne: '', credit_personne: '', source_personne: '', photo_credit: '', photo_source: '', titre: '', fonction: '', categorie: 'condamnation', statut: 'def', date: '',
     date_affichee: '', juridiction: '', motif: '', peine: '', details: '', photo: '',
     sources: [], publie: false, maj_le: today(),
   };
@@ -100,8 +107,9 @@ export function blank(): Fiche {
 
 const SELECT_AFFAIRE = `
   SELECT a.id, a.slug, a.personne_id, a.titre, a.fonction, a.categorie, a.statut, a.date, a.date_affichee,
-    a.juridiction, a.motif, a.peine, a.details, a.photo, a.sources, a.publie, a.maj_le,
-    COALESCE(p.nom, '') AS personne, COALESCE(p.photo, '') AS photo_personne
+    a.juridiction, a.motif, a.peine, a.details, a.photo, a.photo_credit, a.photo_source, a.sources, a.publie, a.maj_le,
+    COALESCE(p.nom, '') AS personne, COALESCE(p.photo, '') AS photo_personne,
+    COALESCE(p.photo_credit, '') AS credit_personne, COALESCE(p.photo_source, '') AS source_personne
   FROM affaires a LEFT JOIN personnes p ON p.id = a.personne_id`;
 
 function fromRow(r: Record<string, unknown>): Affaire {
@@ -125,7 +133,7 @@ async function uniqueSlug(c: Client, a: Fiche, exceptId?: number): Promise<strin
 
 const COLS = [
   'personne_id', 'personne', 'titre', 'fonction', 'categorie', 'statut', 'date', 'date_affichee',
-  'juridiction', 'motif', 'peine', 'details', 'photo', 'sources', 'publie', 'maj_le',
+  'juridiction', 'motif', 'peine', 'details', 'photo', 'photo_credit', 'photo_source', 'sources', 'publie', 'maj_le',
 ] as const;
 
 function values(a: Fiche): InValue[] {
@@ -195,17 +203,16 @@ export interface PersonneListee extends Personne {
 export async function listPersonnes(): Promise<PersonneListee[]> {
   const c = await conn();
   const r = await c.execute(`
-    SELECT p.id, p.nom, p.photo, COUNT(a.id) AS affaires
+    SELECT p.id, p.nom, p.photo, p.photo_credit, p.photo_source, COUNT(a.id) AS affaires
     FROM personnes p LEFT JOIN affaires a ON a.personne_id = p.id
     GROUP BY p.id ORDER BY p.cle`);
-  return r.rows.map((x) => ({ id: Number(x.id), nom: String(x.nom), photo: String(x.photo), affaires: Number(x.affaires) }));
+  return r.rows.map((x) => ({ ...personneDe(x), affaires: Number(x.affaires) }));
 }
 
 export async function getPersonne(id: number): Promise<Personne | undefined> {
   const c = await conn();
-  const r = await c.execute({ sql: 'SELECT id, nom, photo FROM personnes WHERE id = ?', args: [id] });
-  const x = r.rows[0];
-  return x ? { id: Number(x.id), nom: String(x.nom), photo: String(x.photo) } : undefined;
+  const r = await c.execute({ sql: 'SELECT id, nom, photo, photo_credit, photo_source FROM personnes WHERE id = ?', args: [id] });
+  return r.rows[0] ? personneDe(r.rows[0]) : undefined;
 }
 
 export async function findPersonne(nom: string): Promise<Personne | undefined> {
@@ -221,22 +228,37 @@ export async function ensurePersonne(nom: string): Promise<number> {
 
 export class NomPris extends Error {}
 
-export async function createPersonne(nom: string, photo = ''): Promise<number> {
+function personneDe(x: Record<string, unknown>): Personne {
+  return {
+    id: Number(x.id), nom: String(x.nom), photo: String(x.photo),
+    photo_credit: String(x.photo_credit ?? ''), photo_source: String(x.photo_source ?? ''),
+  };
+}
+
+type PhotoPersonne = { photo?: string; photo_credit?: string; photo_source?: string };
+
+export async function createPersonne(nom: string, ph: PhotoPersonne = {}): Promise<number> {
   const c = await conn();
   const n = propre(nom);
   if (await findPersonne(n)) throw new NomPris(`Une personne nommée « ${n} » existe déjà.`);
-  const r = await c.execute({ sql: 'INSERT INTO personnes (nom, cle, photo) VALUES (?, ?, ?)', args: [n, cle(n), photo] });
+  const r = await c.execute({
+    sql: 'INSERT INTO personnes (nom, cle, photo, photo_credit, photo_source) VALUES (?, ?, ?, ?, ?)',
+    args: [n, cle(n), ph.photo ?? '', ph.photo_credit ?? '', ph.photo_source ?? ''],
+  });
   return Number(r.lastInsertRowid);
 }
 
 /** Renomme ou change la photo ; le nom recopié dans les affaires suit. */
-export async function updatePersonne(id: number, p: { nom: string; photo: string }): Promise<void> {
+export async function updatePersonne(id: number, p: { nom: string; photo: string; photo_credit: string; photo_source: string }): Promise<void> {
   const c = await conn();
   const n = propre(p.nom);
   const autre = await findPersonne(n);
   if (autre && autre.id !== id) throw new NomPris(`Une personne nommée « ${n} » existe déjà.`);
   await c.batch([
-    { sql: 'UPDATE personnes SET nom = ?, cle = ?, photo = ? WHERE id = ?', args: [n, cle(n), p.photo, id] },
+    {
+      sql: 'UPDATE personnes SET nom = ?, cle = ?, photo = ?, photo_credit = ?, photo_source = ? WHERE id = ?',
+      args: [n, cle(n), p.photo, p.photo_credit, p.photo_source, id],
+    },
     { sql: 'UPDATE affaires SET personne = ? WHERE personne_id = ?', args: [n, id] },
   ], 'write');
 }

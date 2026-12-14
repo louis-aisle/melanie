@@ -1,19 +1,20 @@
 ---
 // Champ photo du back-office : aperçu, envoi d'un fichier (réduit dans le navigateur), adresse, retrait.
+import { photoStockee } from '../lib/model';
 interface Props { name: string; value: string; herite?: string; heriteLabel?: string; aide?: string }
 const { name, value, herite = '', heriteLabel = 'Photo de la personne', aide } = Astro.props;
 const shown = value || herite;
 ---
 <div class="phf" data-phf data-herite={herite}>
   <div class="phf-prev">
-    <div class="phf-img">{shown ? <img src={shown} alt="" /> : <span>Aucune photo</span>}</div>
-    <small class="phf-cap">{value ? '' : herite ? heriteLabel : ''}</small>
+    <div class="phf-img">{shown ? <img src={shown} alt="" referrerpolicy="no-referrer" /> : <span>Aucune photo</span>}</div>
+    <small class="phf-cap">{value ? (photoStockee(value) ? '' : 'Adresse externe : enregistrez pour la copier sur le site') : herite ? heriteLabel : ''}</small>
   </div>
   <div class="phf-ctl">
     {aide && <small class="phf-aide">{aide}</small>}
     <label class="f">Envoyer une image<small>JPEG, PNG ou WebP · réduite automatiquement</small>
       <input class="in" type="file" name={`${name}_fichier`} accept="image/jpeg,image/png,image/webp,image/avif,image/gif" /></label>
-    <label class="f">ou adresse d'une image<input class="in" name={name} value={value} placeholder="https://…" /></label>
+    <label class="f">ou adresse d'une image<small>Téléchargée et copiée sur le site à l'enregistrement</small><input class="in" name={name} value={value} placeholder="https://…" /></label>
     {value && <label class="chk"><input type="checkbox" name={`${name}_retirer`} value="1" /> Retirer cette photo</label>}
   </div>
 </div>
@@ -43,8 +44,24 @@ const shown = value || herite;
     const cap = box.querySelector<HTMLElement>('.phf-cap')!;
     const herite = () => box.dataset.herite ?? '';
     function show(src: string, label: string) {
-      img.innerHTML = src ? `<img src="${src.replace(/"/g, '&quot;')}" alt="" />` : '<span>Aucune photo</span>';
+      img.replaceChildren();
       cap.textContent = label;
+      if (!src) {
+        const s = document.createElement('span');
+        s.textContent = 'Aucune photo';
+        img.append(s);
+        return;
+      }
+      const i = document.createElement('img');
+      i.alt = '';
+      i.referrerPolicy = 'no-referrer'; // certains sites refusent l'affichage depuis un autre site
+      i.addEventListener('error', () => {
+        const s = document.createElement('span');
+        s.textContent = 'Aperçu impossible';
+        img.replaceChildren(s);
+      });
+      i.src = src;
+      img.append(i);
     }
     file.addEventListener('change', async () => {
       const f = file.files?.[0];
@@ -62,8 +79,12 @@ const shown = value || herite;
     function refresh() {
       if (file.files?.length) return;
       const o = own();
-      show(o || herite(), o ? '' : herite() ? 'Photo de la personne' : '');
+      const externe = o && !o.startsWith('/') && !/\.public\.blob\.vercel-storage\.com\//.test(o);
+      show(o || herite(), o ? (externe ? 'Aperçu · copiée sur le site à l’enregistrement' : '') : herite() ? 'Photo de la personne' : '');
     }
+    // Aperçu dès la saisie ou le collage de l'adresse (avec un court délai pendant la frappe).
+    let t: ReturnType<typeof setTimeout> | undefined;
+    url.addEventListener('input', () => { clearTimeout(t); t = setTimeout(refresh, 300); });
     url.addEventListener('change', refresh);
     rm?.addEventListener('change', refresh);
     box.addEventListener('herite', refresh);

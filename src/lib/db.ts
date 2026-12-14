@@ -1,7 +1,7 @@
 // Stockage : Turso (libSQL hébergé). En local, sans TURSO_DATABASE_URL, un fichier SQLite data/affaires.db.
 import { createClient, type Client, type InValue } from '@libsql/client';
 import seed from './seed.json';
-import { type Affaire, type Personne, type Source, plainTitle, slugify, today } from './model';
+import { type Affaire, type Personne, type Source, photoStockee, plainTitle, slugify, today } from './model';
 
 const g = globalThis as unknown as { __affaires?: Promise<Client> };
 
@@ -264,4 +264,22 @@ export async function photoUtilisee(url: string): Promise<boolean> {
     args: [url, url],
   });
   return Number(r.rows[0].n) > 0;
+}
+
+/** Adresses de photos qui ne sont pas encore dans le store (saisies avant l'import automatique). */
+export async function photosExternes(): Promise<{ table: 'affaires' | 'personnes'; id: number; nom: string; photo: string }[]> {
+  const c = await conn();
+  const r = await c.execute(`
+    SELECT 'personnes' AS t, id, nom, photo FROM personnes WHERE photo <> ''
+    UNION ALL
+    SELECT 'affaires' AS t, a.id, COALESCE(p.nom, a.titre), a.photo FROM affaires a LEFT JOIN personnes p ON p.id = a.personne_id WHERE a.photo <> ''`);
+  return r.rows
+    .map((x) => ({ table: String(x.t) as 'affaires' | 'personnes', id: Number(x.id), nom: String(x.nom), photo: String(x.photo) }))
+    .filter((x) => !photoStockee(x.photo));
+}
+
+/** Remplace une adresse de photo (après import dans le store), sans toucher à la date de mise à jour. */
+export async function remplacerPhoto(table: 'affaires' | 'personnes', id: number, photo: string): Promise<void> {
+  const c = await conn();
+  await c.execute({ sql: `UPDATE ${table === 'affaires' ? 'affaires' : 'personnes'} SET photo = ? WHERE id = ?`, args: [photo, id] });
 }

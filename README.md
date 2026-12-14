@@ -33,7 +33,7 @@ AFFICHER_BROUILLONS=1 npm run dev
 
 - Liste des affaires : recherche, filtres (statut, catégorie, publication), tri par colonne, interrupteur de publication.
 - Personnes (`/admin/personnes`) : nom et photo de chaque personne. Renommer une personne met à jour toutes ses affaires ; une personne n'est supprimable que si aucune affaire ne la vise.
-- **Photos** : la photo d'une personne s'affiche sur toutes ses affaires, sauf si l'affaire a sa propre photo. On peut envoyer un fichier (réduit à 1200 px dans le navigateur) ou coller l'adresse d'une image.
+- **Photos** : la photo d'une personne s'affiche sur toutes ses affaires, sauf si l'affaire a sa propre photo. On peut envoyer un fichier (réduit à 1200 px dans le navigateur) ou coller l'adresse d'une image : elle est alors téléchargée et copiée dans le stockage du site. Le site n'affiche que les images de son stockage, jamais une adresse externe.
 - Fiche d'édition : personne (choisie dans la liste, ou « + Nouvelle personne… » pour la créer à l'enregistrement ; un nom déjà connu, casse et accents ignorés, réutilise la fiche existante), fonction, intitulé affiché (la partie entre `[crochets]` s'affiche en jaune), catégorie, statut, dates, juridiction, motif, peine, détails, photo, sources.
 - Règle : **une affaire sans source ne peut pas être publiée**. Elle peut être enregistrée en brouillon.
 - La date de mise à jour est remplie automatiquement à chaque enregistrement.
@@ -78,7 +78,7 @@ Vercel n'a pas de disque persistant : les photos envoyées depuis le back-office
 2. Le connecter au projet (environnements Production et Preview) : Vercel ajoute la variable `BLOB_READ_WRITE_TOKEN`.
 3. Redéployer (*Deployments → … → Redeploy*).
 
-Sans ce store, l'envoi de fichier affiche une erreur ; coller l'adresse https:// d'une image reste possible. En local, sans jeton, les fichiers vont dans `public/uploads/`.
+Sans ce store, l'envoi ou l'import d'une photo affiche une erreur. En local, sans jeton, les fichiers vont dans `public/uploads/`.
 
 ### Limites des offres gratuites (décembre 2026)
 
@@ -93,9 +93,9 @@ Pensez à exporter la base de temps en temps : `turso db shell affaires-lfi .dum
 
 Le site expose un serveur **MCP** (Model Context Protocol) sur `https://<votre-site>/api/mcp`. Un agent IA (Claude, ou tout client MCP) peut alors gérer le contenu sans passer par le back-office.
 
-Outils proposés : `lister_affaires`, `lire_affaire`, `creer_affaire`, `modifier_affaire`, `ajouter_source`, `retirer_source`, `publier_affaire`, `supprimer_affaire`, et pour les personnes `lister_personnes`, `lire_personne`, `creer_personne`, `modifier_personne`, `supprimer_personne`.
+Outils proposés : `lister_affaires`, `lire_affaire`, `creer_affaire`, `modifier_affaire`, `ajouter_source`, `retirer_source`, `publier_affaire`, `supprimer_affaire`, et pour les personnes `lister_personnes`, `lire_personne`, `creer_personne`, `modifier_personne`, `supprimer_personne`, `importer_photos_externes` (copie dans le stockage les photos saisies par adresse avant l'import automatique).
 
-Une affaire vise une personne par son nom (`personne`, fiche créée si elle n'existe pas) ou par son identifiant (`personne_id`). La photo d'une personne se règle avec `modifier_personne` (adresse https://) ; le champ `photo` d'une affaire est sa photo propre, vide pour reprendre celle de la personne.
+Une affaire vise une personne par son nom (`personne`, fiche créée si elle n'existe pas) ou par son identifiant (`personne_id`). La photo d'une personne se règle avec `modifier_personne` (adresse https://, copiée dans le stockage) ; le champ `photo` d'une affaire est sa photo propre, vide pour reprendre celle de la personne.
 
 Mêmes règles que le back-office :
 

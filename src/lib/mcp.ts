@@ -5,13 +5,13 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import {
   NomPris, affairesDe, blank, create, createPersonne, ensurePersonne, getById, getPersonne, listAll, listPersonnes,
-  remove, removePersonne, update, updatePersonne,
+  photosExternes, remove, removePersonne, remplacerPhoto, update, updatePersonne,
 } from './db';
 import {
   type Affaire, type Personne, type Source, CATEGORIES, CATEGORIE_KEYS, STATUTS, STATUT_KEYS,
-  hasSource, parseDate, photoDe, plainTitle, sectionOf,
+  hasSource, parseDate, photoDe, plainTitle, sectionOf, slugify,
 } from './model';
-import { supprimerPhoto } from './photos';
+import { PhotoRefusee, importerPhoto, supprimerPhoto } from './photos';
 
 type Fiche = Omit<Affaire, 'id' | 'slug'>;
 
@@ -43,7 +43,8 @@ const champs = {
   peine: z.string().optional(),
   details: z.string().optional().describe('Contexte, historique de la procédure, réaction de la personne'),
   photo: z.string().optional().describe(
-    "Photo propre à cette affaire (adresse https://…). Chaîne vide : l'affaire reprend la photo de la personne. " +
+    "Photo propre à cette affaire : adresse https://… d'une image, téléchargée et copiée dans le stockage du site. " +
+      "Chaîne vide : l'affaire reprend la photo de la personne. " +
       'Pour la photo d’une personne, utilisez modifier_personne.',
   ),
 };
@@ -84,6 +85,8 @@ async function appliquer(base: Fiche, p: Champs): Promise<Fiche> {
       const nom = String(v).trim();
       a.personne_id = nom ? await ensurePersonne(nom) : null;
       a.personne = nom ? ((await getPersonne(a.personne_id!))?.nom ?? nom) : '';
+    } else if (k === 'photo') {
+      a.photo = await importerPhoto(String(v), slugify(a.personne || a.titre || 'affaire'));
     } else if (k === 'date') {
 
       a.date = parseDate(String(v)) ?? '';
@@ -150,7 +153,7 @@ function sur<A>(f: (args: A) => Promise<unknown>) {
     try {
       return ok(await f(args));
     } catch (e) {
-      if (e instanceof Refus) return ko(e.message);
+      if (e instanceof Refus || e instanceof PhotoRefusee) return ko(e.message);
       throw e;
     }
   };
@@ -314,13 +317,12 @@ export function serveurMcp(origine: string): McpServer {
     description: "Crée une fiche personne. Refusé si une personne du même nom existe (casse et accents ignorés). Les affaires s'y rattachent ensuite par personne_id ou par son nom.",
     inputSchema: {
       nom: z.string().describe('Prénom et nom'),
-      photo: z.string().optional().describe('Adresse https:// de son portrait, reprise par toutes ses affaires'),
+      photo: z.string().optional().describe('Adresse https:// de son portrait (téléchargé et copié dans le stockage du site), reprise par toutes ses affaires'),
     },
   }, sur(async ({ nom, photo }: { nom: string; photo?: string }) => {
     if (!nom.trim()) throw new Refus('Le nom est obligatoire.');
-    if (photo && !photoUrl.test(photo.trim())) throw new Refus("L'adresse de la photo doit commencer par https:// ou /.");
     try {
-      const n = await createPersonne(nom, (photo ?? '').trim());
+      const n = await createPersonne(nom, await importerPhoto(photo ?? '', slugify(nom)));
       return { message: 'Personne créée.', personne: await chargerPersonne(n) };
     } catch (e) {
       if (e instanceof NomPris) throw new Refus(e.message);
@@ -334,12 +336,12 @@ export function serveurMcp(origine: string): McpServer {
     inputSchema: {
       personne_id: personneId,
       nom: z.string().optional(),
-      photo: z.string().optional().describe('Adresse https:// du portrait ; chaîne vide pour retirer la photo'),
+      photo: z.string().optional().describe('Adresse https:// du portrait (téléchargé et copié dans le stockage du site) ; chaîne vide pour retirer la photo'),
     },
   }, sur(async ({ personne_id, nom, photo }: { personne_id: number; nom?: string; photo?: string }) => {
     const avant = await chargerPersonne(personne_id);
-    const p = { nom: nom?.trim() || avant.nom, photo: photo === undefined ? avant.photo : photo.trim() };
-    if (p.photo && !photoUrl.test(p.photo)) throw new Refus("L'adresse de la photo doit commencer par https:// ou /.");
+    const n = nom?.trim() || avant.nom;
+    const p = { nom: n, photo: photo === undefined ? avant.photo : await importerPhoto(photo, slugify(n)) };
     try {
       await updatePersonne(personne_id, p);
     } catch (e) {
@@ -348,6 +350,30 @@ export function serveurMcp(origine: string): McpServer {
     }
     if (avant.photo !== p.photo) await supprimerPhoto(avant.photo);
     return { message: 'Personne modifiée.', personne: await chargerPersonne(personne_id) };
+  }));
+
+  s.registerTool('importer_photos_externes', {
+    title: 'Importer les photos externes',
+    description:
+      "Télécharge dans le stockage du site toutes les photos (personnes et affaires) encore enregistrées sous une adresse externe. " +
+      "Le site n'affiche que les images de son stockage : tant qu'elle n'est pas importée, une photo externe n'apparaît pas. Sans effet si tout est déjà importé.",
+    inputSchema: {},
+    annotations: { idempotentHint: true, openWorldHint: true },
+  }, sur(async () => {
+    const liste = await photosExternes();
+    const importees: unknown[] = [];
+    const echecs: unknown[] = [];
+    for (const x of liste) {
+      try {
+        const url = await importerPhoto(x.photo, slugify(x.nom || 'photo'));
+        await remplacerPhoto(x.table, x.id, url);
+        importees.push({ ...x, nouvelle_adresse: url });
+      } catch (e) {
+        if (!(e instanceof PhotoRefusee)) throw e;
+        echecs.push({ ...x, erreur: e.message });
+      }
+    }
+    return { a_importer: liste.length, importees, echecs };
   }));
 
   s.registerTool('supprimer_personne', {

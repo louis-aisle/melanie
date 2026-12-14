@@ -72,9 +72,17 @@ export function categorieLabel(a: Pick<Affaire, 'categorie' | 'statut'>): string
   return sectionOf(a) === 'procedures' ? 'Procédure en cours' : 'Décision';
 }
 
-/** Photo à afficher : celle de l'affaire, sinon celle de la personne. */
+/** Vrai pour une image servie par le site lui-même : store Vercel Blob ou fichier local (/…). */
+export function photoStockee(url: string): boolean {
+  return (url.startsWith('/') && !url.startsWith('//')) || /^https:\/\/[a-z0-9-]+\.public\.blob\.vercel-storage\.com\//i.test(url);
+}
+
+/**
+ * Photo à afficher : celle de l'affaire, sinon celle de la personne.
+ * Seules les images du store sont affichées (une adresse externe doit d'abord être importée).
+ */
 export function photoDe(a: Pick<Affaire, 'photo' | 'photo_personne'>): string {
-  return a.photo || a.photo_personne || '';
+  return [a.photo, a.photo_personne].find((u) => u && photoStockee(u)) ?? '';
 }
 
 export function hasSource(a: Pick<Affaire, 'sources'>): boolean {

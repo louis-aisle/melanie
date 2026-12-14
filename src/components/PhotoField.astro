@@ -1,0 +1,71 @@
+---
+// Champ photo du back-office : aperçu, envoi d'un fichier (réduit dans le navigateur), adresse, retrait.
+interface Props { name: string; value: string; herite?: string; heriteLabel?: string; aide?: string }
+const { name, value, herite = '', heriteLabel = 'Photo de la personne', aide } = Astro.props;
+const shown = value || herite;
+---
+<div class="phf" data-phf data-herite={herite}>
+  <div class="phf-prev">
+    <div class="phf-img">{shown ? <img src={shown} alt="" /> : <span>Aucune photo</span>}</div>
+    <small class="phf-cap">{value ? '' : herite ? heriteLabel : ''}</small>
+  </div>
+  <div class="phf-ctl">
+    {aide && <small class="phf-aide">{aide}</small>}
+    <label class="f">Envoyer une image<small>JPEG, PNG ou WebP · réduite automatiquement</small>
+      <input class="in" type="file" name={`${name}_fichier`} accept="image/jpeg,image/png,image/webp,image/avif,image/gif" /></label>
+    <label class="f">ou adresse d'une image<input class="in" name={name} value={value} placeholder="https://…" /></label>
+    {value && <label class="chk"><input type="checkbox" name={`${name}_retirer`} value="1" /> Retirer cette photo</label>}
+  </div>
+</div>
+
+<script>
+  // Réduit l'image avant l'envoi (portrait : 1200 px au plus), pour rester sous la limite de 4 Mo.
+  const MAX = 1200;
+  async function reduire(f: File): Promise<File> {
+    if (f.type === 'image/gif') return f;
+    const bmp = await createImageBitmap(f).catch(() => null);
+    if (!bmp) return f;
+    const k = Math.min(1, MAX / Math.max(bmp.width, bmp.height));
+    if (k === 1 && f.size < 1_500_000) return f;
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * k);
+    c.height = Math.round(bmp.height * k);
+    c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height);
+    const blob = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/webp', 0.86));
+    if (!blob) return f;
+    return new File([blob], f.name.replace(/\.\w+$/, '') + '.webp', { type: 'image/webp' });
+  }
+  document.querySelectorAll<HTMLElement>('[data-phf]').forEach((box) => {
+    const file = box.querySelector<HTMLInputElement>('input[type=file]')!;
+    const url = box.querySelector<HTMLInputElement>('input:not([type])')!;
+    const rm = box.querySelector<HTMLInputElement>('input[type=checkbox]');
+    const img = box.querySelector<HTMLElement>('.phf-img')!;
+    const cap = box.querySelector<HTMLElement>('.phf-cap')!;
+    const herite = () => box.dataset.herite ?? '';
+    function show(src: string, label: string) {
+      img.innerHTML = src ? `<img src="${src.replace(/"/g, '&quot;')}" alt="" />` : '<span>Aucune photo</span>';
+      cap.textContent = label;
+    }
+    file.addEventListener('change', async () => {
+      const f = file.files?.[0];
+      if (!f) return;
+      const g = await reduire(f);
+      if (g !== f) {
+        const dt = new DataTransfer();
+        dt.items.add(g);
+        file.files = dt.files;
+      }
+      if (rm) rm.checked = false;
+      show(URL.createObjectURL(g), 'Nouvelle photo (enregistrez pour la garder)');
+    });
+    const own = () => (rm?.checked ? '' : url.value.trim());
+    function refresh() {
+      if (file.files?.length) return;
+      const o = own();
+      show(o || herite(), o ? '' : herite() ? 'Photo de la personne' : '');
+    }
+    url.addEventListener('change', refresh);
+    rm?.addEventListener('change', refresh);
+    box.addEventListener('herite', refresh);
+  });
+</script>

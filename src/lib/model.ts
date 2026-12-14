@@ -25,9 +25,18 @@ export interface Source {
   url: string;
 }
 
+export interface Personne {
+  id: number;
+  nom: string;
+  photo: string; // adresse de l'image ('' = aucune)
+}
+
 export interface Affaire {
   id: number;
   slug: string;
+  /** Personne visée (null = groupe non nommé). */
+  personne_id: number | null;
+  /** Nom de la personne (lu dans la table personnes). */
   personne: string;
   titre: string;
   fonction: string;
@@ -39,7 +48,10 @@ export interface Affaire {
   motif: string;
   peine: string;
   details: string;
+  /** Photo propre à l'affaire ('' = reprendre celle de la personne). */
   photo: string;
+  /** Photo de la personne (lecture seule, lue dans la table personnes). */
+  photo_personne: string;
   sources: Source[];
   publie: boolean;
   maj_le: string; // AAAA-MM-JJ
@@ -58,6 +70,11 @@ export function sectionOf(a: Pick<Affaire, 'categorie' | 'statut'>): Section {
 export function categorieLabel(a: Pick<Affaire, 'categorie' | 'statut'>): string {
   if (a.categorie !== 'jeune-garde') return CATEGORIES[a.categorie];
   return sectionOf(a) === 'procedures' ? 'Procédure en cours' : 'Décision';
+}
+
+/** Photo à afficher : celle de l'affaire, sinon celle de la personne. */
+export function photoDe(a: Pick<Affaire, 'photo' | 'photo_personne'>): string {
+  return a.photo || a.photo_personne || '';
 }
 
 export function hasSource(a: Pick<Affaire, 'sources'>): boolean {

@@ -2,6 +2,8 @@
 import '../styles/admin.css';
 interface Props { title: string; nav?: boolean }
 const { title, nav = true } = Astro.props;
+const path = Astro.url.pathname;
+const cur = (p: string) => (path.startsWith(p) ? 'page' : undefined);
 ---
 <!doctype html>
 <html lang="fr">
@@ -23,6 +25,8 @@ const { title, nav = true } = Astro.props;
   </div>
   {nav && (
     <nav class="topnav">
+      <a href="/admin" aria-current={path === '/admin' || path.startsWith('/admin/affaires') ? 'page' : undefined}>Affaires</a>
+      <a href="/admin/personnes" aria-current={cur('/admin/personnes')}>Personnes</a>
       <a href="/" target="_blank">Voir le site</a>
       <form method="post" action="/admin/deconnexion" style="margin:0"><button type="submit">Se déconnecter</button></form>
     </nav>

@@ -3,14 +3,14 @@ import Admin from '../../../layouts/Admin.astro';
 import PhotoField from '../../../components/PhotoField.astro';
 import { NomPris, affairesDe, createPersonne, getPersonne, removePersonne, updatePersonne } from '../../../lib/db';
 import { STATUTS, dateNum, plainTitle, slugify } from '../../../lib/model';
-import { PhotoRefusee, photoDuFormulaire, supprimerPhoto } from '../../../lib/photos';
+import { PhotoRefusee, creditDuFormulaire, photoDuFormulaire, supprimerPhoto } from '../../../lib/photos';
 
 const isNew = Astro.params.id === 'nouvelle';
 const id = isNew ? 0 : Number(Astro.params.id);
 const existing = isNew ? undefined : await getPersonne(id);
 if (!isNew && !existing) return Astro.redirect('/admin/personnes');
 
-let p = { nom: existing?.nom ?? '', photo: existing?.photo ?? '' };
+let p = { nom: existing?.nom ?? '', photo: existing?.photo ?? '', photo_credit: existing?.photo_credit ?? '', photo_source: existing?.photo_source ?? '' };
 const errors: string[] = [];
 const affaires = isNew ? [] : await affairesDe(id);
 
@@ -28,6 +28,7 @@ if (Astro.request.method === 'POST') {
     if (!p.nom) errors.push('Le nom est obligatoire.');
     try {
       p.photo = await photoDuFormulaire(fd, 'photo', slugify(p.nom));
+      Object.assign(p, creditDuFormulaire(fd, 'photo'));
     } catch (e) {
       if (!(e instanceof PhotoRefusee)) throw e;
       errors.push(e.message);
@@ -38,7 +39,7 @@ if (Astro.request.method === 'POST') {
           await updatePersonne(id, p);
           if (existing.photo !== p.photo) await supprimerPhoto(existing.photo);
         } else {
-          await createPersonne(p.nom, p.photo);
+          await createPersonne(p.nom, p);
         }
         return Astro.redirect('/admin/personnes?ok=1');
       } catch (e) {
@@ -70,7 +71,7 @@ if (Astro.request.method === 'POST') {
     </section>
     <section class="card">
       <h2>Photo</h2>
-      <PhotoField name="photo" value={p.photo} aide="Reprise par toutes les affaires de cette personne, sauf celles qui ont leur propre photo." />
+      <PhotoField name="photo" value={p.photo} credit={p.photo_credit} source={p.photo_source} aide="Reprise par toutes les affaires de cette personne, sauf celles qui ont leur propre photo." />
     </section>
     <div style="display:flex;flex-wrap:wrap;gap:10px">
       <button class="primary" type="submit" name="action" value="save">Enregistrer</button>

@@ -1,0 +1,38 @@
+---
+// Crédits des photos affichées sur le site (exigés par les licences Creative Commons BY / BY-SA).
+import Public from '../layouts/Public.astro';
+import Arrow from '../components/Arrow.astro';
+import { visibles } from '../lib/public';
+import { creditDe, photoDe, plainTitle } from '../lib/model';
+
+const vus = new Set<string>();
+const lignes: { nom: string; photo: string; credit: string; source: string }[] = [];
+for (const a of await visibles()) {
+  const photo = photoDe(a);
+  if (!photo || vus.has(photo)) continue;
+  vus.add(photo);
+  const c = creditDe(a);
+  lignes.push({ nom: a.personne || plainTitle(a), photo, credit: c?.credit ?? '', source: c?.source ?? '' });
+}
+lignes.sort((x, y) => x.nom.localeCompare(y.nom, 'fr'));
+---
+<Public title="Crédits photos">
+<div class="page">
+  <header class="hd">
+    <a href="/" style="text-decoration:none"><span class="rb logo">Les affaires<br /><span>de LFI</span></span></a>
+    <a class="back" href="/"><Arrow dir="left" size={18} />Retour aux affaires</a>
+  </header>
+  <main class="credits">
+    <h1 class="rb">Crédits photos</h1>
+    <p>Les portraits proviennent pour la plupart de Wikimedia Commons et sont publiés sous licence libre (Creative Commons ou domaine public). Chaque image est créditée ci-dessous avec un lien vers sa page d'origine, où figurent la licence complète et les éventuelles modifications.</p>
+    <ul>
+      {lignes.map((l) => (
+        <li>
+          <img src={l.photo} alt="" loading="lazy" />
+          <span><strong>{l.nom}</strong><br />{l.source ? <a href={l.source} target="_blank" rel="noopener noreferrer">{l.credit || "Page d'origine"}</a> : l.credit || 'Crédit à compléter'}</span>
+        </li>
+      ))}
+    </ul>
+  </main>
+</div>
+</Public>

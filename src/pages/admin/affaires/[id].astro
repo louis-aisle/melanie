@@ -2,7 +2,7 @@
 import Admin from '../../../layouts/Admin.astro';
 import PhotoField from '../../../components/PhotoField.astro';
 import { blank, create, ensurePersonne, getById, listPersonnes, remove, update } from '../../../lib/db';
-import { PhotoRefusee, photoDuFormulaire, supprimerPhoto } from '../../../lib/photos';
+import { PhotoRefusee, creditDuFormulaire, photoDuFormulaire, supprimerPhoto } from '../../../lib/photos';
 import {
   type Affaire, type Categorie, type Statut, type Source,
   CATEGORIES, CATEGORIE_KEYS, STATUTS, STATUT_KEYS, dateNum, hasSource, parseDate, plainTitle, slugify,
@@ -49,7 +49,9 @@ if (Astro.request.method === 'POST') {
   if (choix === 'new' && !nouveauNom) errors.push('Indiquez le nom de la nouvelle personne.');
   if (choix && choix !== 'new' && !choisie) errors.push('Personne inconnue : choisissez-la dans la liste.');
   let photo = a.photo;
+  let credit = { photo_credit: a.photo_credit, photo_source: a.photo_source };
   try {
+    credit = creditDuFormulaire(fd, 'photo');
     photo = await photoDuFormulaire(fd, 'photo', slugify(choisie?.nom || nouveauNom || str('titre') || 'affaire'));
   } catch (e) {
     if (!(e instanceof PhotoRefusee)) throw e;
@@ -59,6 +61,9 @@ if (Astro.request.method === 'POST') {
     personne_id: choisie ? choisie.id : null,
     personne: choisie ? choisie.nom : choix === 'new' ? nouveauNom : '',
     photo_personne: choisie?.photo ?? '',
+    credit_personne: choisie?.photo_credit ?? '',
+    source_personne: choisie?.photo_source ?? '',
+    ...credit,
     titre: str('titre'),
     fonction: str('fonction'),
     categorie: CATEGORIE_KEYS.includes(categorie) ? categorie : 'condamnation',
@@ -159,7 +164,7 @@ const srcRows: Source[] = a.sources.length ? a.sources : [{ titre: '', url: '' }
 
       <section class="card">
         <h2>Photo</h2>
-        <PhotoField name="photo" value={a.photo} herite={a.photo_personne}
+        <PhotoField name="photo" value={a.photo} herite={a.photo_personne} credit={a.photo_credit} source={a.photo_source}
           aide="Facultatif · sans photo propre à l'affaire, le site affiche la photo de la personne." />
       </section>
 

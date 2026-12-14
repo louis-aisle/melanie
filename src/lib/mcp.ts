@@ -47,6 +47,8 @@ const champs = {
       "Chaîne vide : l'affaire reprend la photo de la personne. " +
       'Pour la photo d’une personne, utilisez modifier_personne.',
   ),
+  photo_credit: z.string().optional().describe('Crédit de la photo propre à l’affaire : auteur et licence'),
+  photo_source: z.string().optional().describe("Page d'origine de la photo propre à l'affaire"),
 };
 type Champs = Partial<Record<keyof typeof champs, string>> & { personne_id?: number };
 const personneId = z.number().int().positive().describe('Identifiant de la personne (voir lister_personnes)');
@@ -318,11 +320,17 @@ export function serveurMcp(origine: string): McpServer {
     inputSchema: {
       nom: z.string().describe('Prénom et nom'),
       photo: z.string().optional().describe('Adresse https:// de son portrait (téléchargé et copié dans le stockage du site), reprise par toutes ses affaires'),
+      photo_credit: z.string().optional().describe('Crédit de la photo : auteur et licence, ex. « TrisHR, CC BY-SA 4.0 » (obligatoire pour une image sous licence CC BY ou BY-SA)'),
+      photo_source: z.string().optional().describe("Page d'origine de la photo, ex. https://commons.wikimedia.org/wiki/File:…"),
     },
-  }, sur(async ({ nom, photo }: { nom: string; photo?: string }) => {
+  }, sur(async ({ nom, photo, photo_credit, photo_source }: { nom: string; photo?: string; photo_credit?: string; photo_source?: string }) => {
     if (!nom.trim()) throw new Refus('Le nom est obligatoire.');
     try {
-      const n = await createPersonne(nom, await importerPhoto(photo ?? '', slugify(nom)));
+      const n = await createPersonne(nom, {
+        photo: await importerPhoto(photo ?? '', slugify(nom)),
+        photo_credit: (photo_credit ?? '').trim(),
+        photo_source: (photo_source ?? '').trim(),
+      });
       return { message: 'Personne créée.', personne: await chargerPersonne(n) };
     } catch (e) {
       if (e instanceof NomPris) throw new Refus(e.message);
@@ -337,11 +345,18 @@ export function serveurMcp(origine: string): McpServer {
       personne_id: personneId,
       nom: z.string().optional(),
       photo: z.string().optional().describe('Adresse https:// du portrait (téléchargé et copié dans le stockage du site) ; chaîne vide pour retirer la photo'),
+      photo_credit: z.string().optional().describe('Crédit de la photo : auteur et licence, ex. « TrisHR, CC BY-SA 4.0 » (obligatoire pour une image sous licence CC BY ou BY-SA)'),
+      photo_source: z.string().optional().describe("Page d'origine de la photo, ex. https://commons.wikimedia.org/wiki/File:…"),
     },
-  }, sur(async ({ personne_id, nom, photo }: { personne_id: number; nom?: string; photo?: string }) => {
+  }, sur(async ({ personne_id, nom, photo, photo_credit, photo_source }: { personne_id: number; nom?: string; photo?: string; photo_credit?: string; photo_source?: string }) => {
     const avant = await chargerPersonne(personne_id);
     const n = nom?.trim() || avant.nom;
-    const p = { nom: n, photo: photo === undefined ? avant.photo : await importerPhoto(photo, slugify(n)) };
+    const p = {
+      nom: n,
+      photo: photo === undefined ? avant.photo : await importerPhoto(photo, slugify(n)),
+      photo_credit: photo_credit === undefined ? avant.photo_credit : photo_credit.trim(),
+      photo_source: photo_source === undefined ? avant.photo_source : photo_source.trim(),
+    };
     try {
       await updatePersonne(personne_id, p);
     } catch (e) {

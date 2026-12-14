@@ -1,6 +1,7 @@
 ---
 import Admin from '../../../layouts/Admin.astro';
 import { listPersonnes } from '../../../lib/db';
+import { photoStockee } from '../../../lib/model';
 
 const list = await listPersonnes();
 const flash = Astro.url.searchParams.get('ok');
@@ -39,7 +40,7 @@ const sansPhoto = list.filter((p) => !p.photo).length;
         {list.map((p) => (
           <tr data-txt={p.nom.toLowerCase()}>
             <td>{p.photo ? <img class="av" src={p.photo} alt="" loading="lazy" /> : <span class="av">—</span>}</td>
-            <td><div class="nm">{p.nom}</div></td>
+            <td><div class="nm">{p.nom}</div>{p.photo && !photoStockee(p.photo) && <span class="warn" style="margin-top:4px">Photo externe non affichée : ouvrez et enregistrez la fiche</span>}</td>
             <td><div class="ct">{p.affaires} affaire{p.affaires > 1 ? 's' : ''}</div></td>
             <td><div class="ac">
               <a class="ib" href={`/admin/personnes/${p.id}`} aria-label={`Modifier : ${p.nom}`}>
